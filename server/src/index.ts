@@ -14,12 +14,13 @@ import { createGameRegistry } from './platform/games.js';
 import { createPlatformServices } from './platform/services.js';
 // The single place the platform names a game: the registration list below.
 import { jumperGame } from './games/jumper/index.js';
+import { battleRoyaleGame } from './games/battle-royale/index.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:4200';
 
 const rooms = createRoomDirectory({ baseUrl: CLIENT_ORIGIN });
-const games = createGameRegistry([jumperGame]);
+const games = createGameRegistry([jumperGame, battleRoyaleGame]);
 
 const app = express();
 app.use(cors({ origin: CLIENT_ORIGIN }));

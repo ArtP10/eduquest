@@ -8,7 +8,8 @@
     "./platform/quiz": "./platform/quiz.ts",
     "./platform/events": "./platform/events.ts",
     "./games/jumper/events": "./games/jumper/events.ts",
-    "./games/jumper/prng": "./games/jumper/prng.ts"
+    "./games/jumper/prng": "./games/jumper/prng.ts",
+    "./games/battle-royale/messages": "./games/battle-royale/messages.ts"
   },
   "files": [
     "platform",
