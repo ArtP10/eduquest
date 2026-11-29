@@ -4,13 +4,13 @@ The repo is an **npm workspaces** monorepo:
 
 ```
 package.json          → workspaces: ["shared", "server", "client"]
-shared/               → @quizjumper/shared (type-only contracts, no build step)
-server/               → quizjumper-server (Node + tsc)
+shared/               → @eduquest/shared (type-only contracts, no build step)
+server/               → @eduquest/server (Node + tsc)
 client/               → Angular app
 ```
 
 There is **one lockfile at the repo root** (`package-lock.json`). Every install
-must run from the root so the workspace symlinks (`node_modules/@quizjumper/shared`)
+must run from the root so the workspace symlinks (`node_modules/@eduquest/shared`)
 are created. This is why every Railway service below uses **Root Directory = `/`**
 (the repo root), not `server/` or `client/`.
 
@@ -34,7 +34,7 @@ Required environment variables: see `server/.env.example`.
 
 ## Client service (Angular)
 
-The client build resolves `@quizjumper/shared` the same way — so it also needs
+The client build resolves `@eduquest/shared` the same way — so it also needs
 Root Directory = `/`.
 
 | Setting          | Value                                  |
@@ -60,7 +60,7 @@ Before the first production build, set `apiUrl` in
 
 ## Why not build from inside `server/` or `client/`
 
-Both apps import the shared contracts by package name (`@quizjumper/shared/events`).
+Both apps import the shared contracts by package name (`@eduquest/shared/games/jumper/events`).
 That name only resolves through the workspace symlink created by a root install.
 A build scoped to a subfolder has no root `node_modules`, so the import fails —
 which was the original `Cannot find module '../../shared/events.js'` error.

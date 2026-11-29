@@ -1,9 +1,18 @@
 import { Routes } from '@angular/router';
 import { Home } from './home/home';
 import { authGuard } from './auth/auth.guard';
+import { GAME_REGISTRY } from './core/games';
+import { redirectToActiveRoom, requireActiveRoom } from './core/room-guards';
 
 export const routes: Routes = [
-  { path: '', component: Home },
+  { path: '', component: Home, canActivate: [redirectToActiveRoom] },
+  // One lazy route per registered game (e.g. `games/jumper`); its in-room
+  // experience and engine only load once a room of that game is entered.
+  ...GAME_REGISTRY.map((game) => ({
+    path: game.route.replace(/^\//, ''),
+    canActivate: [requireActiveRoom(game.id)],
+    loadChildren: game.loadRoutes
+  })),
   {
     // Public browsing surface — no authGuard: playing/browsing never
     // requires login, only publishing does (see design.md decision 8).

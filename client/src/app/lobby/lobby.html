@@ -1,9 +1,9 @@
 <div class="lobby pixel-panel">
-  @if (socketService.errorMessage(); as error) {
+  @if (session.errorMessage(); as error) {
     <p class="error">{{ error }}</p>
   }
 
-  @if (!socketService.roomCode()) {
+  @if (!session.roomCode()) {
     <div class="entry">
       <label>
         <span>Nombre para mostrar</span>
@@ -29,13 +29,13 @@
     </div>
   } @else {
     <div class="room">
-      <h2>Sala <span class="code">{{ socketService.roomCode() }}</span></h2>
-      @if (socketService.inviteLink()) {
-        <p class="invite">Enlace de invitación<code>{{ socketService.inviteLink() }}</code></p>
+      <h2>Sala <span class="code">{{ session.roomCode() }}</span></h2>
+      @if (session.inviteLink()) {
+        <p class="invite">Enlace de invitación<code>{{ session.inviteLink() }}</code></p>
       }
 
       <ul class="players">
-        @for (player of socketService.lobbyPlayers(); track player.playerId) {
+        @for (player of session.lobbyPlayers(); track player.playerId) {
           <li>
             <app-pixel-icon name="player" [size]="16" />
             <span>{{ player.displayName }}</span>
@@ -46,8 +46,8 @@
         }
       </ul>
 
-      @if (socketService.isHost()) {
-        <button class="pixel-button" (click)="startMatch()" [disabled]="busy() || socketService.lobbyPlayers().length < 1">
+      @if (session.isHost()) {
+        <button class="pixel-button" (click)="startMatch()" [disabled]="busy() || session.lobbyPlayers().length < 1">
           Iniciar partida
         </button>
       } @else {

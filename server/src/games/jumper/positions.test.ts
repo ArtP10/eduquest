@@ -1,16 +1,22 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import type { PlayersPositionsEvent } from '@quizjumper/shared/events';
-import type { Quiz } from '@quizjumper/shared/quiz';
+import type { PlayersPositionsEvent } from '@eduquest/shared/games/jumper/events';
+import type { Quiz } from '@eduquest/shared/platform/quiz';
 
-vi.mock('./match-history/matches.js', () => ({
-  persistMatch: vi.fn().mockResolvedValue(undefined),
-  getQuizGlobalStats: vi.fn().mockResolvedValue(null)
-}));
+import { createRoomDirectory } from '../../platform/rooms.js';
+import { createRoom, addPlayer, removePlayerBySocketId, setPlayerPosition, deleteRoom } from './room.js';
+import { startMatch, type JumperRuntime } from './match.js';
 
-const { createRoom, addPlayer, removePlayerBySocketId, setPlayerPosition, deleteRoom } = await import(
-  './rooms.js'
-);
-const { startMatch } = await import('./match.js');
+// Stands in for the platform matches service (previously a vi.mock of
+// match-history/matches.js — the match loop now reaches persistence only
+// through ctx.platform).
+const platform: JumperRuntime['platform'] = {
+  matches: {
+    persist: vi.fn().mockResolvedValue({ matchId: 'match-1', matchPlayerIdByPlayerId: new Map() }),
+    getQuizGlobalStats: vi.fn().mockResolvedValue(null)
+  }
+};
+
+const directory = createRoomDirectory();
 
 interface EmitCall {
   target: string;
@@ -23,7 +29,7 @@ interface EmitCall {
  * each recipient is addressed with, which is exactly what `io.to(...).emit(...)`
  * records here — no real transport needed.
  */
-function createFakeIo(): { io: any; calls: EmitCall[] } {
+function createFakeIo(): { io: JumperRuntime; calls: EmitCall[] } {
   const calls: EmitCall[] = [];
   const io = {
     to: (target: string) => ({
@@ -32,7 +38,7 @@ function createFakeIo(): { io: any; calls: EmitCall[] } {
       }
     })
   };
-  return { io, calls };
+  return { io: { io: io as unknown as JumperRuntime['io'], platform }, calls };
 }
 
 const quiz: Quiz = {
@@ -55,7 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (roomCode) deleteRoom(roomCode);
+  if (roomCode) deleteRoom(directory, roomCode);
   roomCode = null;
   vi.useRealTimers();
 });
@@ -63,7 +69,7 @@ afterEach(() => {
 describe('players:positions broadcast', () => {
   it('sends each client every other connected player, never its own entry', () => {
     const { io, calls } = createFakeIo();
-    const room = createRoom({ quiz });
+    const room = createRoom(directory, { quiz });
     roomCode = room.code;
     const a = addPlayer(room, { displayName: 'Ana', socketId: 'socket-a' });
     const b = addPlayer(room, { displayName: 'Beto', socketId: 'socket-b' });
@@ -90,7 +96,7 @@ describe('players:positions broadcast', () => {
 
   it('drops a disconnected player from every subsequent snapshot', () => {
     const { io, calls } = createFakeIo();
-    const room = createRoom({ quiz });
+    const room = createRoom(directory, { quiz });
     roomCode = room.code;
     const a = addPlayer(room, { displayName: 'Ana', socketId: 'socket-a' });
     const b = addPlayer(room, { displayName: 'Beto', socketId: 'socket-b' });
@@ -116,7 +122,7 @@ describe('players:positions broadcast', () => {
 
   it('stops broadcasting once the match ends', () => {
     const { io, calls } = createFakeIo();
-    const room = createRoom({ quiz });
+    const room = createRoom(directory, { quiz });
     roomCode = room.code;
     addPlayer(room, { displayName: 'Ana', socketId: 'socket-a' });
     addPlayer(room, { displayName: 'Beto', socketId: 'socket-b' });
@@ -135,7 +141,7 @@ describe('players:positions broadcast', () => {
 
 describe('room platform seed', () => {
   it('issues a 32-bit seed per room', () => {
-    const room = createRoom({ quiz });
+    const room = createRoom(directory, { quiz });
     roomCode = room.code;
     expect(Number.isInteger(room.platformSeed)).toBe(true);
     expect(room.platformSeed).toBeGreaterThan(0);

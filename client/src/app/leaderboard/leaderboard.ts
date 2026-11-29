@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
-import { SocketService } from '../core/socket.service';
+import { RoomSession } from '../core/room-session.service';
 import { PixelIcon } from '../shared/pixel-icon';
 
 @Component({
@@ -10,5 +10,5 @@ import { PixelIcon } from '../shared/pixel-icon';
   styleUrl: './leaderboard.scss'
 })
 export class Leaderboard {
-  protected readonly socketService = inject(SocketService);
+  protected readonly session = inject(RoomSession);
 }

@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SocketService } from '../core/socket.service';
+import { RoomSession } from '../core/room-session.service';
+import { DEFAULT_GAME_ID } from '../core/games';
 import { PixelIcon } from '../shared/pixel-icon';
 import { RoomCreationState } from '../quiz-library/room-creation-state';
 
@@ -11,7 +12,7 @@ import { RoomCreationState } from '../quiz-library/room-creation-state';
   styleUrl: './lobby.scss'
 })
 export class Lobby {
-  protected readonly socketService = inject(SocketService);
+  protected readonly session = inject(RoomSession);
   private readonly roomCreationState = inject(RoomCreationState);
 
   protected readonly displayName = signal('');
@@ -23,22 +24,28 @@ export class Lobby {
     return match ? match[1].toUpperCase() : '';
   }
 
-  /** Carries the display name into the Quiz Library — room creation itself now happens there once a card is picked (see RoomCreationState). */
+  /**
+   * Carries the display name (and the chosen game) into the Quiz Library —
+   * room creation itself happens there once a card is picked (see
+   * RoomCreationState). With a single registered game there is no picker:
+   * the registry's only game is used.
+   */
   protected createRoom(): void {
     if (!this.displayName().trim()) return;
-    this.roomCreationState.startCreatingRoom(this.displayName().trim());
+    this.roomCreationState.startCreatingRoom(this.displayName().trim(), DEFAULT_GAME_ID);
   }
 
+  /** The room's game is resolved from its code (GET /rooms/:code) before joining through that game's transport. */
   protected async joinRoom(): Promise<void> {
     if (!this.displayName().trim() || !this.joinCode().trim()) return;
     this.busy.set(true);
-    await this.socketService.joinRoom(this.joinCode().trim().toUpperCase(), this.displayName().trim());
+    await this.session.joinRoom(this.joinCode().trim().toUpperCase(), this.displayName().trim());
     this.busy.set(false);
   }
 
   protected async startMatch(): Promise<void> {
     this.busy.set(true);
-    await this.socketService.startMatch();
+    await this.session.startMatch();
     this.busy.set(false);
   }
 }

@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, computed, inject, output, signal } from '@angular/core';
-import { SocketService } from '../../core/socket.service';
+import { RoomSession } from '../../core/room-session.service';
 import { AudioService } from '../../core/audio.service';
 import { PixelButton } from '../../shared/pixel-ui/pixel-button/pixel-button';
 import { PixelIcon } from '../../shared/pixel-icon';
@@ -42,8 +42,9 @@ interface ConfettiPiece {
 /**
  * End-of-match "podium" interstitial shown before the existing stats screen
  * — see openspec/changes/add-match-victory-sequence. Reads placement data
- * directly off SocketService (same pattern as Match/Leaderboard) rather than
- * via inputs, since it's only ever mounted from Home while a match is ended.
+ * directly off the platform RoomSession store (same pattern as Leaderboard)
+ * rather than via inputs, since it's only ever mounted from a game's room
+ * shell while a match is ended.
  */
 @Component({
   selector: 'app-victory-sequence',
@@ -52,7 +53,7 @@ interface ConfettiPiece {
   styleUrl: './victory-sequence.scss'
 })
 export class VictorySequence implements OnInit, OnDestroy {
-  private readonly socketService = inject(SocketService);
+  private readonly session = inject(RoomSession);
   private readonly audioService = inject(AudioService);
 
   /** Fires once the sequence finishes and the user clicks through. */
@@ -77,8 +78,8 @@ export class VictorySequence implements OnInit, OnDestroy {
   private readonly timers: ReturnType<typeof setTimeout>[] = [];
 
   protected readonly podium = computed<PodiumRow[]>(() => {
-    const byPlayerId = new Map(this.socketService.leaderboard().map((entry) => [entry.playerId, entry]));
-    return this.socketService
+    const byPlayerId = new Map(this.session.leaderboard().map((entry) => [entry.playerId, entry]));
+    return this.session
       .finalPlacements()
       .filter((placement) => placement.rank <= 3)
       // Descending rank (3rd, 2nd, 1st) — matches reveal order, so the

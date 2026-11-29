@@ -1,7 +1,8 @@
 import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
-import { SocketService } from '../core/socket.service';
+import { JumperSocketService } from '../jumper-socket.service';
+import { RoomSession } from '../../../core/room-session.service';
 import { PhaserBoard } from './phaser-board';
-import { PixelIcon } from '../shared/pixel-icon';
+import { PixelIcon } from '../../../shared/pixel-icon';
 
 @Component({
   selector: 'app-match',
@@ -10,7 +11,8 @@ import { PixelIcon } from '../shared/pixel-icon';
   styleUrl: './match.scss'
 })
 export class Match implements OnInit, OnDestroy {
-  protected readonly socketService = inject(SocketService);
+  protected readonly socketService = inject(JumperSocketService);
+  protected readonly session = inject(RoomSession);
 
   private readonly now = signal(Date.now());
   private tickHandle: ReturnType<typeof setInterval> | null = null;

@@ -1,9 +1,6 @@
-// Shared Socket.IO event contract between the QuizJumper server and client.
-// Both sides import these types so the payload shapes can't silently drift apart.
-
-export type MatchPhase = 'lobby' | 'climbing' | 'frozen' | 'results' | 'ended';
-
-export type Modifier = 'boost' | 'slowdown' | 'none';
+// Game-agnostic contract types shared by the Eduquest platform and every game:
+// room create/join bases, lobby, leaderboard and end-of-match stats.
+// Must not reference any game-specific concept (modifiers, positions, seeds, ...).
 
 export interface QuestionPayload {
   text: string;
@@ -30,26 +27,10 @@ export interface LeaderboardEntry {
   connected: boolean;
 }
 
-export interface AnswerResult {
-  choiceIndex: number | null;
-  isCorrect: boolean;
-  modifier: Modifier;
-}
-
 export interface PlacementEntry {
   playerId: string;
   rank: number;
   climbProgress: number;
-}
-
-export type PlayerAnimKey = 'idle' | 'walk' | 'jump';
-
-/** A player's live world-space position and visual state, as reported by their own client. */
-export interface PlayerPosition {
-  x: number;
-  y: number;
-  facingRight: boolean;
-  animKey: PlayerAnimKey;
 }
 
 // --- Client -> Server ---
@@ -69,8 +50,6 @@ export interface RoomCreateResponse {
   inviteLink?: string;
   playerId?: string;
   isHost?: boolean;
-  /** Seeds each client's deterministic platform generation, so every player in the room climbs an identical tower. */
-  platformSeed?: number;
 }
 
 export interface RoomJoinRequest {
@@ -86,8 +65,6 @@ export interface RoomJoinResponse {
   roomCode?: string;
   playerId?: string;
   isHost?: boolean;
-  /** Seeds each client's deterministic platform generation, so every player in the room climbs an identical tower. */
-  platformSeed?: number;
 }
 
 export interface RoomStartResponse {
@@ -104,47 +81,10 @@ export interface AnswerSubmitResponse {
   error?: string;
 }
 
-export interface ClimbProgressUpdate {
-  progress: number;
-}
-
 // --- Server -> Clients (room broadcast) ---
 
 export interface LobbyUpdateEvent {
   players: LobbyPlayer[];
-}
-
-export interface MatchClimbStartEvent {
-  questionIndex: number;
-  totalQuestions: number;
-  durationMs: number;
-  serverTime: number;
-  phaseEndsAt: number;
-  leaderboard: LeaderboardEntry[];
-  // True for the extra climb after the last question's results, where no
-  // next question is coming and the match ends when this phase's timer
-  // expires — lets clients label this countdown differently from a normal
-  // climb leading into another question.
-  isFinal: boolean;
-}
-
-export interface MatchFreezeStartEvent {
-  questionIndex: number;
-  totalQuestions: number;
-  question: QuestionPayload;
-  durationMs: number;
-  serverTime: number;
-  phaseEndsAt: number;
-}
-
-export interface MatchResultsEvent {
-  questionIndex: number;
-  correctIndex: number;
-  answers: Record<string, AnswerResult>;
-  leaderboard: LeaderboardEntry[];
-  durationMs: number;
-  serverTime: number;
-  phaseEndsAt: number;
 }
 
 /** Per-question correct/total breakdown, scoped to one match (see MatchEndedEvent). */
@@ -184,32 +124,4 @@ export interface MatchEndedEvent {
 
 export interface LeaderboardUpdateEvent {
   leaderboard: LeaderboardEntry[];
-}
-
-/**
- * A full picture of where everyone else is, keyed by playerId. Only currently
- * connected players appear, and the recipient's own entry is always omitted —
- * a client is the authority on its own position and never needs it echoed back.
- */
-export interface PlayersPositionsEvent {
-  positions: Record<string, PlayerPosition>;
-}
-
-export interface ClientToServerEvents {
-  'room:create': (req: RoomCreateRequest, ack: (res: RoomCreateResponse) => void) => void;
-  'room:join': (req: RoomJoinRequest, ack: (res: RoomJoinResponse) => void) => void;
-  'room:start': (ack: (res: RoomStartResponse) => void) => void;
-  'answer:submit': (req: AnswerSubmitRequest, ack: (res: AnswerSubmitResponse) => void) => void;
-  'climb:progress': (req: ClimbProgressUpdate) => void;
-  'player:move': (req: PlayerPosition) => void;
-}
-
-export interface ServerToClientEvents {
-  'lobby:update': (event: LobbyUpdateEvent) => void;
-  'match:climb-start': (event: MatchClimbStartEvent) => void;
-  'match:freeze-start': (event: MatchFreezeStartEvent) => void;
-  'match:results': (event: MatchResultsEvent) => void;
-  'match:ended': (event: MatchEndedEvent) => void;
-  'leaderboard:update': (event: LeaderboardUpdateEvent) => void;
-  'players:positions': (event: PlayersPositionsEvent) => void;
 }

@@ -1,5 +1,4 @@
 import { getPool } from '../db.js';
-import type { Room } from '../rooms.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -8,68 +7,87 @@ export function isUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
 
-export interface MatchPlacement {
+export interface MatchResultPlayer {
+  /** The game's in-memory player id — only used to attribute answers and key the returned ids. */
   playerId: string;
-  rank: number;
-  climbProgress: number;
+  userId: string | null;
+  nickname: string;
+  finalScore: number;
+  finalPlacement: number;
+  finalHeight: number;
+}
+
+export interface MatchResultAnswer {
+  playerId: string;
+  questionIndex: number;
+  // Snapshot of the question as presented in the match — `questions` rows
+  // aren't a reliable source for this later (per-room shuffling, sample
+  // quizzes without `questions` rows; see design.md decision 6).
+  questionText: string;
+  choices: [string, string, string, string];
+  correctChoiceIndex: 0 | 1 | 2 | 3;
+  selectedChoiceIndex: 0 | 1 | 2 | 3 | null;
+  isCorrect: boolean;
+  answerTimeMs: number | null;
+}
+
+/**
+ * Explicit, game-built persistence payload (mirrors the current Jumper-shaped
+ * schema — see restructure-eduquest-platform design.md decision 2b).
+ */
+export interface MatchResult {
+  quizId: string;
+  quizTitle: string;
+  /** The room creator's (host's) user id, or null for a guest host. */
+  creatorUserId: string | null;
+  players: MatchResultPlayer[];
+  answers: MatchResultAnswer[];
 }
 
 export interface PersistedMatch {
   matchId: string;
-  /** playerId (this room's in-memory id) -> matchPlayerId (the persisted row's id) — lets endMatch build match:ended's per-player drill-down ids without a second query. */
+  /** playerId (the game's in-memory id) -> matchPlayerId (the persisted row's id) — lets the game build match:ended's per-player drill-down ids without a second query. */
   matchPlayerIdByPlayerId: Map<string, string>;
 }
 
 /**
- * Writes one `matches` row, one `match_players` row per player in the room
- * (guests included, `user_id` null), and one `match_answers` row per entry in
- * `answerLog`, in a single transaction. Awaited (not fire-and-forget) by
- * `endMatch()` before match:ended is emitted, so its result — the ids
- * needed for match:ended's per-player drill-down — is always available on
- * success; a failure here must still never affect the already-computed
- * match:ended payload (endMatch degrades matchId/players instead).
+ * Writes one `matches` row, one `match_players` row per player in the result
+ * (guests included, `user_id` null), and one `match_answers` row per answer,
+ * in a single transaction. Awaited (not fire-and-forget) by the game before
+ * match:ended is emitted, so its result — the ids needed for match:ended's
+ * per-player drill-down — is always available on success; a failure here
+ * must still never affect the already-computed match:ended payload (the game
+ * degrades matchId/players instead).
  */
-export async function persistMatch(room: Room, placements: MatchPlacement[]): Promise<PersistedMatch> {
+export async function persistMatch(result: MatchResult): Promise<PersistedMatch> {
   const client = await getPool().connect();
   try {
     await client.query('BEGIN');
 
-    const hostUserId = room.hostPlayerId ? room.players.get(room.hostPlayerId)?.userId ?? null : null;
-
-    // room.quiz.id is always a real `quizzes` row now — sample quizzes
+    // quizId is always a real `quizzes` row now — sample quizzes
     // (server/src/quizzes.ts) are seeded with fixed ids matching real rows
     // (see 1788600000003_add-sample-quiz-support), so this FK never fails.
     const { rows: matchRows } = await client.query<{ id: string }>(
       `INSERT INTO matches (quiz_id, quiz_title, room_creator_id)
        VALUES ($1, $2, $3)
        RETURNING id`,
-      [room.quiz.id, room.quiz.title, hostUserId]
+      [result.quizId, result.quizTitle, result.creatorUserId]
     );
     const matchId = matchRows[0]!.id;
 
-    const placementByPlayerId = new Map(placements.map((p) => [p.playerId, p]));
     const matchPlayerIdByPlayerId = new Map<string, string>();
 
-    for (const [playerId, player] of room.players.entries()) {
-      const score = room.scores.get(playerId);
-      const placement = placementByPlayerId.get(playerId);
+    for (const player of result.players) {
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO match_players (match_id, user_id, nickname, final_score, final_placement, final_height)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id`,
-        [
-          matchId,
-          player.userId ?? null,
-          player.displayName,
-          score?.correctAnswers ?? 0,
-          placement?.rank ?? 0,
-          placement?.climbProgress ?? player.climbProgress
-        ]
+        [matchId, player.userId, player.nickname, player.finalScore, player.finalPlacement, player.finalHeight]
       );
-      matchPlayerIdByPlayerId.set(playerId, rows[0]!.id);
+      matchPlayerIdByPlayerId.set(player.playerId, rows[0]!.id);
     }
 
-    for (const entry of room.answerLog) {
+    for (const entry of result.answers) {
       const matchPlayerId = matchPlayerIdByPlayerId.get(entry.playerId);
       if (!matchPlayerId) continue; // Player left before ever being added — nothing to attribute the answer to.
       await client.query(

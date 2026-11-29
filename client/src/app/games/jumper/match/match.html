@@ -1,6 +1,6 @@
 <div class="match">
   <div class="hud pixel-panel">
-    <span class="question-counter">P{{ socketService.questionIndex() + 1 }}/{{ socketService.totalQuestions() }}</span>
+    <span class="question-counter">P{{ socketService.questionIndex() + 1 }}/{{ session.totalQuestions() }}</span>
     @if (socketService.matchPhase() === 'climbing' || socketService.matchPhase() === 'frozen' || socketService.matchPhase() === 'results') {
       <span class="timer">
         <app-pixel-icon name="timer" [size]="14" />

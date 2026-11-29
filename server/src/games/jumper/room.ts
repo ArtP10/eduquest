@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
-import type { Quiz, QuizQuestion } from '@quizjumper/shared/quiz';
-import type { LobbyPlayer, Modifier, PlayerPosition } from '@quizjumper/shared/events';
+import type { Quiz, QuizQuestion } from '@eduquest/shared/platform/quiz';
+import type { LobbyPlayer, Modifier, PlayerPosition } from '@eduquest/shared/games/jumper/events';
+import type { RoomDirectory } from '../../platform/rooms.js';
+import type { GameRoomStatus } from '../../platform/games.js';
+
+export const JUMPER_GAME_ID = 'jumper';
 
 export type MatchPhase = 'lobby' | 'climbing' | 'frozen' | 'results' | 'ended';
 
@@ -66,21 +70,10 @@ export interface Room {
   answerLog: MatchAnswerRecord[];
 }
 
-// Unambiguous alphabet (no 0/O/1/I) for typeable room codes.
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 6;
-
+// Jumper-owned room state, keyed by room code (which is also the session
+// reference registered in the platform RoomDirectory). Every room here has a
+// matching directory entry; the two are created and removed together.
 const rooms = new Map<string, Room>();
-
-function generateRoomCode(): string {
-  let code: string;
-  do {
-    code = Array.from({ length: CODE_LENGTH }, () =>
-      CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]
-    ).join('');
-  } while (rooms.has(code));
-  return code;
-}
 
 /** crypto.randomInt (the room-code RNG) rather than Math.random; capped at 2^32-1 since the client PRNG's state is 32-bit. */
 function generatePlatformSeed(): number {
@@ -116,11 +109,12 @@ function shuffleQuizForRoom(quiz: Quiz): Quiz {
   return { ...quiz, questions };
 }
 
-export function createRoom({ baseUrl = '', quiz }: { baseUrl?: string; quiz: Quiz }): Room {
-  const code = generateRoomCode();
+/** Creates a Jumper room and registers it in the platform directory under `gameId: 'jumper'`. */
+export function createRoom(directory: RoomDirectory, { quiz }: { quiz: Quiz }): Room {
+  const code = directory.generateCode();
   const room: Room = {
     code,
-    inviteLink: `${baseUrl}/join/${code}`,
+    inviteLink: directory.buildInviteLink(code),
     hostPlayerId: null,
     status: 'lobby',
     quiz: shuffleQuizForRoom(quiz),
@@ -137,6 +131,13 @@ export function createRoom({ baseUrl = '', quiz }: { baseUrl?: string; quiz: Qui
     answerLog: []
   };
   rooms.set(code, room);
+  directory.register({
+    code,
+    inviteLink: room.inviteLink,
+    gameId: JUMPER_GAME_ID,
+    sessionRef: code,
+    quizId: quiz.id
+  });
   return room;
 }
 
@@ -144,11 +145,22 @@ export function getRoom(code: string): Room | null {
   return rooms.get(code) ?? null;
 }
 
-export function deleteRoom(code: string): void {
+/** Drops the Jumper room (timers included) and its platform directory entry. */
+export function deleteRoom(directory: RoomDirectory, code: string): void {
   const room = rooms.get(code);
   if (room?.phaseTimer) clearTimeout(room.phaseTimer);
   if (room?.positionTimer) clearInterval(room.positionTimer);
   rooms.delete(code);
+  directory.remove(code);
+}
+
+/** Maps a Jumper match phase to the platform-level room status (for `GET /rooms/:code`). */
+export function getRoomStatus(sessionRef: string): GameRoomStatus | undefined {
+  const room = rooms.get(sessionRef);
+  if (!room) return undefined;
+  if (room.status === 'lobby') return 'lobby';
+  if (room.status === 'ended') return 'ended';
+  return 'playing';
 }
 
 export function addPlayer(

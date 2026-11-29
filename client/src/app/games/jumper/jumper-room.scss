@@ -1,0 +1,15 @@
+// Same stacking context Home sets on its host (see home.scss): this route's
+// host is inserted by <router-outlet>, so app.scss's `.app-shell > *` rule
+// never matches it and the fixed background would paint over the content.
+:host {
+  position: relative;
+  z-index: 1;
+}
+
+.playing {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+}

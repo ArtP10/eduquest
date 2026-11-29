@@ -1,6 +1,6 @@
-# QuizJumper Design System
+# Eduquest Design System
 
-QuizJumper's interface is a pixel-art arcade cabinet built on Universidad Católica Andrés Bello's real institutional colors. This document is the reference for every UI decision going forward — palette, type, iconography, layout, and motion — so the game reads as one coherent, professional identity instead of a pile of default component styles.
+Eduquest's interface is a pixel-art arcade cabinet built on Universidad Católica Andrés Bello's real institutional colors. This document is the reference for every UI decision going forward — palette, type, iconography, layout, and motion — so the game reads as one coherent, professional identity instead of a pile of default component styles.
 
 ## Where the colors come from
 

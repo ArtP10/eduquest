@@ -1,4 +1,4 @@
-import type { Quiz, QuizQuestion } from '@quizjumper/shared/quiz';
+import type { Quiz, QuizQuestion } from '@eduquest/shared/platform/quiz';
 import { findQuizById } from './quizzes.js';
 import { listQuestionsByQuiz } from './questions.js';
 import type { QuestionRecord } from './questions.js';

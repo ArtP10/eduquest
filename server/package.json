@@ -1,22 +1,22 @@
 {
-  "name": "quizjumper-server",
+  "name": "@eduquest/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "QuizJumper multiplayer-core server: rooms, shared match clock, scoring.",
+  "description": "Eduquest platform server: rooms, shared match clock, scoring.",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "migrate": "node -r dotenv/config ./node_modules/node-pg-migrate/bin/node-pg-migrate.js",
-    "migrate:up": "node -r dotenv/config ./node_modules/node-pg-migrate/bin/node-pg-migrate.js up",
-    "migrate:down": "node -r dotenv/config ./node_modules/node-pg-migrate/bin/node-pg-migrate.js down",
+    "migrate": "node-pg-migrate",
+    "migrate:up": "node-pg-migrate up",
+    "migrate:down": "node-pg-migrate down",
     "test": "vitest run"
   },
   "dependencies": {
     "@google/genai": "^2.21.0",
-    "@quizjumper/shared": "*",
+    "@eduquest/shared": "*",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",

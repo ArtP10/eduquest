@@ -1,9 +1,9 @@
 <div class="leaderboard pixel-panel">
   <h3>Clasificación</h3>
   <ol>
-    @for (entry of socketService.leaderboard(); track entry.playerId) {
+    @for (entry of session.leaderboard(); track entry.playerId) {
       <li
-        [class.me]="entry.playerId === socketService.playerId()"
+        [class.me]="entry.playerId === session.playerId()"
         [class.first]="entry.rank === 1"
         [class.disconnected]="!entry.connected"
       >

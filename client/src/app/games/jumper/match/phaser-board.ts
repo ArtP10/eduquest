@@ -8,7 +8,8 @@ import {
   viewChild
 } from '@angular/core';
 import Phaser from 'phaser';
-import { SocketService } from '../core/socket.service';
+import { JumperSocketService } from '../jumper-socket.service';
+import { RoomSession } from '../../../core/room-session.service';
 import { JumperScene, WORLD_WIDTH, CANVAS_HEIGHT } from './jumper-scene';
 
 const PROGRESS_REPORT_INTERVAL_MS = 150;
@@ -19,7 +20,8 @@ const PROGRESS_REPORT_INTERVAL_MS = 150;
   styleUrl: './phaser-board.scss'
 })
 export class PhaserBoard implements AfterViewInit, OnDestroy {
-  private readonly socketService = inject(SocketService);
+  private readonly socketService = inject(JumperSocketService);
+  private readonly session = inject(RoomSession);
   private readonly hostRef = viewChild.required<ElementRef<HTMLDivElement>>('host');
 
   private game: Phaser.Game | null = null;
@@ -42,7 +44,7 @@ export class PhaserBoard implements AfterViewInit, OnDestroy {
     });
 
     effect(() => {
-      const players = this.socketService.lobbyPlayers();
+      const players = this.session.lobbyPlayers();
       this.scene?.setPlayerNames(
         Object.fromEntries(players.map((p) => [p.playerId, p.displayName]))
       );
@@ -76,7 +78,7 @@ export class PhaserBoard implements AfterViewInit, OnDestroy {
     const seed = this.socketService.platformSeed();
     if (seed !== null) scene.setPlatformSeed(seed);
     scene.setPlayerNames(
-      Object.fromEntries(this.socketService.lobbyPlayers().map((p) => [p.playerId, p.displayName]))
+      Object.fromEntries(this.session.lobbyPlayers().map((p) => [p.playerId, p.displayName]))
     );
     this.scene = scene;
 

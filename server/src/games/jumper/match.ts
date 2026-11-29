@@ -1,4 +1,4 @@
-import type { Server } from 'socket.io';
+import type { Namespace } from 'socket.io';
 import type {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -8,12 +8,34 @@ import type {
   MatchQuestionStat,
   QuizGlobalStats,
   MatchEndedPlayer
-} from '@quizjumper/shared/events';
-import { connectedPlayerIds, getLobbyPlayerList, type MatchAnswerRecord, type Room } from './rooms.js';
+} from '@eduquest/shared/games/jumper/events';
+import type { MatchResult, PersistedMatch, PlatformServices } from '../../platform/services.js';
+import { connectedPlayerIds, getLobbyPlayerList, type MatchAnswerRecord, type Room } from './room.js';
 import { rankPlayersByClimbProgress } from './scoring.js';
-import { persistMatch, getQuizGlobalStats, type PersistedMatch } from './match-history/matches.js';
 
-type IoServer = Server<ClientToServerEvents, ServerToClientEvents>;
+export interface JumperSocketData {
+  roomCode?: string;
+  playerId?: string;
+}
+
+export type JumperNamespace = Namespace<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  JumperSocketData
+>;
+
+/** What the match loop needs from outside the room: its transport and the platform services. */
+export interface JumperRuntime {
+  io: Pick<JumperNamespace, 'to'>;
+  platform: Pick<PlatformServices, 'matches'>;
+}
+
+export interface MatchPlacement {
+  playerId: string;
+  rank: number;
+  climbProgress: number;
+}
 
 const CLIMB_DURATION_MS = 8000;
 const RESULTS_DISPLAY_MS = 4000;
@@ -40,7 +62,7 @@ function clearPhaseTimer(room: Room): void {
  * snapshot omits its own entry, since it's the authority on its own position
  * and echoing it back would fight its local simulation.
  */
-function broadcastPositions(io: IoServer, room: Room): void {
+function broadcastPositions(rt: JumperRuntime, room: Room): void {
   const connected = connectedPlayerIds(room);
   for (const recipientId of connected) {
     const recipient = room.players.get(recipientId);
@@ -51,13 +73,13 @@ function broadcastPositions(io: IoServer, room: Room): void {
       const position = room.positions.get(playerId);
       if (position) positions[playerId] = position;
     }
-    io.to(recipient.socketId).emit('players:positions', { positions });
+    rt.io.to(recipient.socketId).emit('players:positions', { positions });
   }
 }
 
-function startPositionBroadcast(io: IoServer, room: Room): void {
+function startPositionBroadcast(rt: JumperRuntime, room: Room): void {
   if (room.positionTimer) return;
-  room.positionTimer = setInterval(() => broadcastPositions(io, room), POSITION_BROADCAST_MS);
+  room.positionTimer = setInterval(() => broadcastPositions(rt, room), POSITION_BROADCAST_MS);
 }
 
 function stopPositionBroadcast(room: Room): void {
@@ -82,24 +104,24 @@ function buildLeaderboard(room: Room): LeaderboardEntry[] {
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
-export function startMatch(io: IoServer, room: Room): void {
+export function startMatch(rt: JumperRuntime, room: Room): void {
   room.status = 'climbing';
   room.currentQuestionIndex = -1;
   // Runs for the whole match, not just climb phases: during `frozen`/`results`
   // players stand still but their ghosts must stay on screen, and a snapshot
   // gap would make every client tear down and re-create them.
-  startPositionBroadcast(io, room);
-  advanceToNextQuestion(io, room);
+  startPositionBroadcast(rt, room);
+  advanceToNextQuestion(rt, room);
 }
 
-function advanceToNextQuestion(io: IoServer, room: Room): void {
+function advanceToNextQuestion(rt: JumperRuntime, room: Room): void {
   const nextIndex = room.currentQuestionIndex + 1;
   if (nextIndex >= room.quiz.questions.length) {
-    startFinalClimbPhase(io, room);
+    startFinalClimbPhase(rt, room);
     return;
   }
   room.currentQuestionIndex = nextIndex;
-  startClimbPhase(io, room);
+  startClimbPhase(rt, room);
 }
 
 /**
@@ -110,13 +132,13 @@ function advanceToNextQuestion(io: IoServer, room: Room): void {
  * (still the last real question) so the HUD keeps reading "Pregunta N/N"
  * rather than implying a question N+1 exists.
  */
-function startFinalClimbPhase(io: IoServer, room: Room): void {
+function startFinalClimbPhase(rt: JumperRuntime, room: Room): void {
   clearPhaseTimer(room);
   room.status = 'climbing';
   const serverTime = Date.now();
   room.phaseEndsAt = serverTime + FINAL_CLIMB_DURATION_MS;
 
-  io.to(room.code).emit('match:climb-start', {
+  rt.io.to(room.code).emit('match:climb-start', {
     questionIndex: room.currentQuestionIndex,
     totalQuestions: room.quiz.questions.length,
     durationMs: FINAL_CLIMB_DURATION_MS,
@@ -126,17 +148,17 @@ function startFinalClimbPhase(io: IoServer, room: Room): void {
     isFinal: true
   });
 
-  room.phaseTimer = setTimeout(() => void endMatch(io, room), FINAL_CLIMB_DURATION_MS);
+  room.phaseTimer = setTimeout(() => void endMatch(rt, room), FINAL_CLIMB_DURATION_MS);
 }
 
-function startClimbPhase(io: IoServer, room: Room): void {
+function startClimbPhase(rt: JumperRuntime, room: Room): void {
   clearPhaseTimer(room);
   room.status = 'climbing';
   room.answers = new Map();
   const serverTime = Date.now();
   room.phaseEndsAt = serverTime + CLIMB_DURATION_MS;
 
-  io.to(room.code).emit('match:climb-start', {
+  rt.io.to(room.code).emit('match:climb-start', {
     questionIndex: room.currentQuestionIndex,
     totalQuestions: room.quiz.questions.length,
     durationMs: CLIMB_DURATION_MS,
@@ -146,10 +168,10 @@ function startClimbPhase(io: IoServer, room: Room): void {
     isFinal: false
   });
 
-  room.phaseTimer = setTimeout(() => startFreezePhase(io, room), CLIMB_DURATION_MS);
+  room.phaseTimer = setTimeout(() => startFreezePhase(rt, room), CLIMB_DURATION_MS);
 }
 
-function startFreezePhase(io: IoServer, room: Room): void {
+function startFreezePhase(rt: JumperRuntime, room: Room): void {
   clearPhaseTimer(room);
   room.status = 'frozen';
   const question = room.quiz.questions[room.currentQuestionIndex];
@@ -157,7 +179,7 @@ function startFreezePhase(io: IoServer, room: Room): void {
   const serverTime = Date.now();
   room.phaseEndsAt = serverTime + durationMs;
 
-  io.to(room.code).emit('match:freeze-start', {
+  rt.io.to(room.code).emit('match:freeze-start', {
     questionIndex: room.currentQuestionIndex,
     totalQuestions: room.quiz.questions.length,
     question: { text: question.text, choices: question.choices },
@@ -166,11 +188,11 @@ function startFreezePhase(io: IoServer, room: Room): void {
     phaseEndsAt: room.phaseEndsAt
   });
 
-  room.phaseTimer = setTimeout(() => startResultsPhase(io, room), durationMs);
+  room.phaseTimer = setTimeout(() => startResultsPhase(rt, room), durationMs);
 }
 
 export function submitAnswer(
-  io: IoServer,
+  rt: JumperRuntime,
   room: Room,
   playerId: string,
   choiceIndex: number
@@ -186,12 +208,12 @@ export function submitAnswer(
   const allAnswered = connected.every((id) => room.answers.has(id));
   if (allAnswered) {
     clearPhaseTimer(room);
-    startResultsPhase(io, room);
+    startResultsPhase(rt, room);
   }
   return { accepted: true };
 }
 
-function startResultsPhase(io: IoServer, room: Room): void {
+function startResultsPhase(rt: JumperRuntime, room: Room): void {
   clearPhaseTimer(room);
   room.status = 'results';
   const serverTime = Date.now();
@@ -236,7 +258,7 @@ function startResultsPhase(io: IoServer, room: Room): void {
     });
   }
 
-  io.to(room.code).emit('match:results', {
+  rt.io.to(room.code).emit('match:results', {
     questionIndex: room.currentQuestionIndex,
     correctIndex: question.correctIndex,
     answers: answerResults,
@@ -246,14 +268,14 @@ function startResultsPhase(io: IoServer, room: Room): void {
     phaseEndsAt: room.phaseEndsAt
   });
 
-  room.phaseTimer = setTimeout(() => advanceToNextQuestion(io, room), RESULTS_DISPLAY_MS);
+  room.phaseTimer = setTimeout(() => advanceToNextQuestion(rt, room), RESULTS_DISPLAY_MS);
 }
 
 /**
  * This match's own per-question and overall percent-correct, computed
  * in-memory from `room.answerLog` — deliberately NOT a DB read (unlike
  * `getQuizGlobalStats` below), so it's always available the instant the
- * match ends, with no dependency on `persistMatch` having run yet.
+ * match ends, with no dependency on match persistence having run yet.
  */
 function computeMatchStats(answerLog: MatchAnswerRecord[]): {
   matchAverageGrade: number;
@@ -280,7 +302,34 @@ function computeMatchStats(answerLog: MatchAnswerRecord[]): {
   return { matchAverageGrade, questionStats };
 }
 
-async function endMatch(io: IoServer, room: Room): Promise<void> {
+/**
+ * The explicit persistence payload for this room (one player row per entry
+ * in `room.players`, guests included) — the platform never reads the Jumper
+ * room itself.
+ */
+function buildMatchResult(room: Room, placements: MatchPlacement[]): MatchResult {
+  const placementByPlayerId = new Map(placements.map((p) => [p.playerId, p]));
+  const hostUserId = room.hostPlayerId ? room.players.get(room.hostPlayerId)?.userId ?? null : null;
+  return {
+    quizId: room.quiz.id,
+    quizTitle: room.quiz.title,
+    creatorUserId: hostUserId,
+    players: [...room.players.entries()].map(([playerId, player]) => {
+      const placement = placementByPlayerId.get(playerId);
+      return {
+        playerId,
+        userId: player.userId ?? null,
+        nickname: player.displayName,
+        finalScore: room.scores.get(playerId)?.correctAnswers ?? 0,
+        finalPlacement: placement?.rank ?? 0,
+        finalHeight: placement?.climbProgress ?? player.climbProgress
+      };
+    }),
+    answers: room.answerLog.map((entry) => ({ ...entry }))
+  };
+}
+
+async function endMatch(rt: JumperRuntime, room: Room): Promise<void> {
   clearPhaseTimer(room);
   stopPositionBroadcast(room);
   room.status = 'ended';
@@ -309,7 +358,7 @@ async function endMatch(io: IoServer, room: Room): Promise<void> {
   // caught and logged rather than awaited-and-thrown.
   let persisted: PersistedMatch | null = null;
   try {
-    persisted = await persistMatch(room, placements);
+    persisted = await rt.platform.matches.persist(buildMatchResult(room, placements));
   } catch (err) {
     console.error(`Failed to persist match history for room ${room.code}:`, err);
   }
@@ -320,12 +369,12 @@ async function endMatch(io: IoServer, room: Room): Promise<void> {
   // throwing.
   let quizGlobalStats: QuizGlobalStats | null = null;
   try {
-    quizGlobalStats = await getQuizGlobalStats(room.quiz.id);
+    quizGlobalStats = await rt.platform.matches.getQuizGlobalStats(room.quiz.id);
   } catch (err) {
     console.error(`Failed to load historical quiz stats for room ${room.code}:`, err);
   }
 
-  // persistMatch inserts a match_players row for every entry in room.players
+  // persist inserts a match_players row for every entry in room.players
   // at the time it ran; nothing can join/leave room.players between that
   // call and here (no await in between), so every player is expected to
   // have a matchPlayerId — the filter is just defense against that
@@ -337,7 +386,7 @@ async function endMatch(io: IoServer, room: Room): Promise<void> {
       })
     : [];
 
-  io.to(room.code).emit('match:ended', {
+  rt.io.to(room.code).emit('match:ended', {
     leaderboard: buildLeaderboard(room),
     placements,
     quizTitle: room.quiz.title,
@@ -355,11 +404,11 @@ export function setClimbProgress(room: Room, playerId: string, progress: number)
   player.climbProgress = progress;
 }
 
-export function reportClimbProgress(io: IoServer, room: Room, playerId: string, progress: number): void {
+export function reportClimbProgress(rt: JumperRuntime, room: Room, playerId: string, progress: number): void {
   setClimbProgress(room, playerId, progress);
-  io.to(room.code).emit('leaderboard:update', { leaderboard: buildLeaderboard(room) });
+  rt.io.to(room.code).emit('leaderboard:update', { leaderboard: buildLeaderboard(room) });
 }
 
-export function broadcastLobby(io: IoServer, room: Room): void {
-  io.to(room.code).emit('lobby:update', { players: getLobbyPlayerList(room) });
+export function broadcastLobby(rt: JumperRuntime, room: Room): void {
+  rt.io.to(room.code).emit('lobby:update', { players: getLobbyPlayerList(room) });
 }

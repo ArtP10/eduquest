@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createSeededRandom, seededBetween } from '@quizjumper/shared/prng';
+import { createSeededRandom, seededBetween } from '@eduquest/shared/games/jumper/prng';
 
 describe('createSeededRandom', () => {
   it('produces the same sequence for two generators seeded identically', () => {

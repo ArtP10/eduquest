@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
-import { createSeededRandom, seededBetween } from '@quizjumper/shared/prng';
-import type { PlayerPosition, PlayerAnimKey } from '@quizjumper/shared/events';
+import { createSeededRandom, seededBetween } from '@eduquest/shared/games/jumper/prng';
+import type { PlayerPosition, PlayerAnimKey } from '@eduquest/shared/games/jumper/events';
 
 export const WORLD_WIDTH = 992;
 export const CANVAS_HEIGHT = 600;

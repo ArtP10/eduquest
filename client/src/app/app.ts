@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { PixelIcon } from './shared/pixel-icon';
 import { AuthHeader } from './auth/auth-header/auth-header';
-import { SocketService } from './core/socket.service';
+import { RoomSession } from './core/room-session.service';
 
 @Component({
   selector: 'app-root',
@@ -11,10 +11,7 @@ import { SocketService } from './core/socket.service';
   styleUrl: './app.scss'
 })
 export class App {
-  private readonly socketService = inject(SocketService);
+  private readonly session = inject(RoomSession);
 
-  protected readonly inActiveMatch = () =>
-    !!this.socketService.roomCode() &&
-    this.socketService.matchPhase() !== 'lobby' &&
-    this.socketService.matchPhase() !== 'ended';
+  protected readonly inActiveMatch = () => !!this.session.roomCode() && this.session.status() === 'playing';
 }

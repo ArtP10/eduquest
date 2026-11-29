@@ -1,17 +1,17 @@
 {
-  "name": "@quizjumper/shared",
+  "name": "@eduquest/shared",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Contracts (and the seeded PRNG both sides must agree on) shared between the QuizJumper server and client.",
+  "description": "Contracts (and the seeded PRNG both sides must agree on) shared between the Eduquest server and client.",
   "exports": {
-    "./events": "./events.ts",
-    "./quiz": "./quiz.ts",
-    "./prng": "./prng.ts"
+    "./platform/quiz": "./platform/quiz.ts",
+    "./platform/events": "./platform/events.ts",
+    "./games/jumper/events": "./games/jumper/events.ts",
+    "./games/jumper/prng": "./games/jumper/prng.ts"
   },
   "files": [
-    "events.ts",
-    "quiz.ts",
-    "prng.ts"
+    "platform",
+    "games"
   ]
 }
