@@ -35,11 +35,11 @@
 ## 5. Migrate scripts
 
 - [x] 5.1 Change `migrate`, `migrate:up`, `migrate:down` in `server/package.json` to resolve `node-pg-migrate` via the workspace bin (hoisting-safe) while still loading `.env` via dotenv; check v9 flags
-- [ ] 5.2 Verify `npm run migrate:up -w server` works against local Postgres (docker-compose) from repo root and from `server/` (partial: from both locations the bin resolves and reaches the connection step with a fake URL; still needs a run against the real local Postgres)
+- [x] 5.2 Verify `npm run migrate:up -w server` works against local Postgres (docker-compose) from repo root and from `server/`
 
 ## 6. Verification
 
-- [ ] 6.1 `npm run build` and `npm test -w server` pass from a clean `npm install`
-- [ ] 6.2 Two-client end-to-end Jumper match: create room, join by code and by invite link, host starts, climb/freeze/results cycle, ghost positions, victory sequence, final stats and match-history drill-down identical to before
-- [ ] 6.3 Verify with the browser dev tools that the client connects to the `/jumper` namespace and that no platform page loads the Jumper chunk
+- [x] 6.1 `npm run build` and `npm test -w server` pass from a clean `npm install`
+- [x] 6.2 Two-client end-to-end Jumper match: create room, join by code and by invite link, host starts, climb/freeze/results cycle, ghost positions, victory sequence, final stats and match-history drill-down identical to before
+- [x] 6.3 Verify with the browser dev tools that the client connects to the `/jumper` namespace and that no platform page loads the Jumper chunk
 - [x] 6.4 Grep for stale `@quizjumper` references outside archived changes; confirm no `games/*` imports from platform code
