@@ -1,14 +1,14 @@
 ## 1. Spike: Colyseus on the shared HTTP server
 
-- [ ] 1.1 Confirm `restructure-eduquest-platform` is applied (registry, `GameContext`, `PlatformServices`, room directory, lazy game routes)
-- [ ] 1.2 Install `@colyseus/core`, `@colyseus/ws-transport`, `@colyseus/schema` (server) and `colyseus.js` (client); pin versions compatible with the repo's Node/TypeScript
-- [ ] 1.3 Register a stub `battle-royale` game whose `attach` starts Colyseus on `ctx.httpServer`; verify Socket.IO `/jumper` and Colyseus both connect on the same port and CORS works
-- [ ] 1.4 Create an empty Colyseus room, register `{gameId, sessionRef}` in the directory, join it from a stub client via room code
+- [x] 1.1 Confirm `restructure-eduquest-platform` is applied (registry, `GameContext`, `PlatformServices`, room directory, lazy game routes)
+- [x] 1.2 Install `@colyseus/core`, `@colyseus/ws-transport`, `@colyseus/schema` (server) and `@colyseus/sdk` (client; replaces `colyseus.js`, incompatible with the 0.18 server); pin versions compatible with the repo's Node/TypeScript
+- [x] 1.3 Register a stub `battle-royale` game whose `attach` starts Colyseus on `ctx.httpServer`; verify Socket.IO `/jumper` and Colyseus both connect on the same port and CORS works
+- [x] 1.4 Create an empty Colyseus room, register `{gameId, sessionRef}` in the directory, join it from a stub client via room code
 - [ ] 1.5 Load test: 30 simulated clients at 20 Hz with moving entities and projectiles; measure CPU and per-client bandwidth, and decide whether `StateView`/area-of-interest filtering is needed
 
 ## 2. Shared types
 
-- [ ] 2.1 Add `shared/games/battle-royale/` with message payload types (`openChest`, `question`, `answer`, input messages) and result stats types; export via package `exports`
+- [x] 2.1 Add `shared/games/battle-royale/` with message payload types (`openChest`, `question`, `answer`, input messages) and result stats types; export via package `exports`
 
 ## 3. Server simulation
 

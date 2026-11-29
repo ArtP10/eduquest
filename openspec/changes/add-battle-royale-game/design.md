@@ -22,7 +22,13 @@ server/src/games/battle-royale/
   loot/table.ts     # data-driven loot definitions + weights
   map/arena.ts      # chest positions, spawn points, obstacles
 ```
-`attach` creates `new Server({ transport: new WebSocketTransport({ server: ctx.httpServer }) })` and defines the room. Colyseus and Socket.IO share the `http.Server` (different upgrade paths); **verify during implementation** that the WebSocket upgrade handlers don't swallow each other's requests (Socket.IO uses `/socket.io`, Colyseus matchmaker is HTTP `/matchmake/*` plus WS) and that CORS for the matchmaker uses `CLIENT_ORIGIN`.
+`attach` (see `server/src/games/battle-royale/transport.ts`) attaches Colyseus to `ctx.httpServer` **without** `listen()` and **without** `WebSocketTransport({ server })`. The spike showed the literal wiring is unsafe next to Socket.IO: the first Socket.IO websocket upgrade crashes the process (`handleUpgrade() was called more than once with the same socket`), and `listen()`/`serverless()` add wildcard CORS, `GET /` and `/__healthcheck` handlers and pre-read POST bodies that would break `express.json()`/multer. What works (proven in `coexistence.test.ts`):
+- `new WebSocketTransport({ noServer: true })` + `transport.attachToServer(httpServer, { filter })` where the filter only accepts upgrades under `/games/battle-royale/`.
+- Wrap the http server's existing `request` listeners (the engine.io trick), so attach order vs. Jumper doesn't matter, and answer only `/games/battle-royale/matchmake/*` (via `createNodeMatchmakingMiddleware`) and `GET /games/battle-royale/rooms/:code` → `{ roomId }`; everything else falls through unchanged.
+- Start the matchmaker manually (`setTransport` from the `@colyseus/core/Transport` subpath, then `matchMaker.accept()`); override matchmaker CORS headers to `ctx.clientOrigin` with credentials; `gracefullyShutdown: false` so Colyseus doesn't install signal handlers that call `process.exit`.
+- Client uses `new Client(serverUrl + '/games/battle-royale')`.
+- engine.io's `destroyUpgrade` is not a problem today (Colyseus writes its handshake response immediately); it would only matter if a slow async `beforeUpgrade` is added, in which case set `destroyUpgrade: false` on the Jumper server.
+Risk: `setTransport` is not a public export of `@colyseus/core`; versions are pinned exactly to contain it. The `GameContext` contract is unchanged (no `app` was added).
 
 *Rejected*: running Colyseus as a separate process/port — adds deploy surface and breaks the "one Node server" assumption of the platform.
 
@@ -73,10 +79,10 @@ Data table `{ id, category, weight, params }` with exactly three categories: `am
 On match end the room builds a `MatchResult` (quiz id/title, creator, per-player placement, kills, survival ms, questions served/correct) and calls `ctx.platform.matches.persist`. This requires a migration: `matches.game_id text not null default 'jumper'` and `match_players.stats jsonb null`; Jumper's existing columns stay, BR leaves them null (so `final_height`/`final_placement` constraints must be checked for NOT NULL and relaxed if needed, **verify against existing migrations**). `PlatformServices.matches.persist`'s `MatchResult` is widened additively. The My Matches API/UI shows the game and hides climb height for non-Jumper rows.
 
 ### 7. Client
-`client/src/app/games/battle-royale/` lazy-loaded at the registry route, with `colyseus.js` and a Phaser scene (tilemap-free: rectangles/sprites from placeholder assets). Chest question UI reuses pixel-ui components (`PixelPanel`, `PixelChoiceRow`). Registry entry: `{ id: 'battle-royale', name, minPlayers: 2, maxPlayers: 30, route }`. The waiting room must handle up to 30 names.
+`client/src/app/games/battle-royale/` lazy-loaded at the registry route, with `@colyseus/sdk` (the 0.18 client; `colyseus.js` is stuck at 0.16 and incompatible with the 0.18 server) and a Phaser scene (tilemap-free: rectangles/sprites from placeholder assets). Chest question UI reuses pixel-ui components (`PixelPanel`, `PixelChoiceRow`). Registry entry: `{ id: 'battle-royale', name, minPlayers: 2, maxPlayers: 30, route }`. The waiting room must handle up to 30 names.
 
 ### 8. Shared types
-`shared/games/battle-royale/` holds message payload types (`openChest`, `question`, `answer`, result stats). Schema classes stay server-side; the client uses Colyseus' state sync with `getStateCallbacks` typed from a shared interface (verify the chosen `colyseus.js`/`@colyseus/schema` version's typing story at implementation time).
+`shared/games/battle-royale/` holds message payload types (`openChest`, `question`, `answer`, result stats). Schema classes stay server-side; the client uses Colyseus' state sync with `getStateCallbacks` typed from a shared interface (verify the chosen `@colyseus/sdk`/`@colyseus/schema` version's typing story at implementation time). Server state uses the decorator-free `schema()` builder, so no tsconfig changes (`experimentalDecorators`) are needed.
 
 ### 9. Assets and pixel-art consistency
 What Jumper does today (inspected): Phaser boots with `pixelArt: true`; the player is a set of individual **1024×1024 PNG frames** (`idle1-4`, `walk1-4`, `jump1-4`) in `client/public/sprites`, downscaled at runtime with `setScale`; platforms and the starfield are drawn procedurally with Phaser graphics; UI is the pixel-ui kit (Press Start 2P / VT323, UCAB palette, `PixelIcon` SVGs drawn on a grid, square corners, hard shadows); audio lives in `client/public/sound` behind `AudioService`.
