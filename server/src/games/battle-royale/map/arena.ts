@@ -21,6 +21,11 @@ export interface Arena {
   size: number;
   spawnPoints: Vec2[];
   obstacles: Obstacle[];
+  /**
+   * Hand-placed chest positions. When absent (the demo map) the room
+   * scatters them from its seed with `scatterChestPositions`.
+   */
+  chestPositions?: Vec2[];
 }
 
 /** Solid footprint of each obstacle kind, px. */
@@ -114,7 +119,7 @@ export interface ChestScatterOptions {
 /**
  * Seeded rejection sampling of chest positions: inside the map (minus
  * `clearance`), not overlapping any obstacle and at least `minSpacing` apart.
- * Returns positions only; chest entities come with the chest flow (phase 4).
+ * Returns positions only; the match turns them into chests (`sim/chests.ts`).
  * May return fewer than `count` if the map can't fit them.
  */
 export function scatterChestPositions(

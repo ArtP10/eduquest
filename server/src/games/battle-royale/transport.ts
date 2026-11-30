@@ -55,7 +55,7 @@ export interface BattleRoyaleTransport {
 export function attachBattleRoyaleTransport(
   ctx: GameContext,
   /** Balance/map/step overrides for tests and scripts; production passes none. */
-  overrides: Pick<BattleRoyaleRoomDeps, 'balance' | 'arena' | 'step'> = {}
+  overrides: Pick<BattleRoyaleRoomDeps, 'balance' | 'arena' | 'step' | 'seedSalt'> = {}
 ): BattleRoyaleTransport {
   const transport = new WebSocketTransport({ noServer: true });
   const colyseus = new ColyseusServer({

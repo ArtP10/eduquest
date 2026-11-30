@@ -47,6 +47,24 @@ export function sanitizeAim(payload: unknown): Vec2 | undefined {
   return normalize(x / scale, y / scale);
 }
 
+/** Chest ids are short (`c0`..`c143`); anything longer is not a chest. */
+const CHEST_ID_MAX_LENGTH = 16;
+
+/** The `chestId` of an `openChest`/`answer` payload, or undefined if missing or malformed. */
+export function sanitizeChestId(payload: unknown): string | undefined {
+  const id = field(payload, 'chestId');
+  return typeof id === 'string' && id.length > 0 && id.length <= CHEST_ID_MAX_LENGTH ? id : undefined;
+}
+
+/** An `answer` payload with a valid chest id and an integer choice 0-3, or undefined. */
+export function sanitizeAnswer(payload: unknown): { chestId: string; choiceIndex: number } | undefined {
+  const chestId = sanitizeChestId(payload);
+  const choiceIndex = field(payload, 'choiceIndex');
+  if (!chestId || typeof choiceIndex !== 'number' || !Number.isInteger(choiceIndex)) return undefined;
+  if (choiceIndex < 0 || choiceIndex > 3) return undefined;
+  return { chestId, choiceIndex };
+}
+
 /** Control characters, plus zero-width and bidi/format characters (they can hide or reorder a name). */
 const INVISIBLE_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯﻿]/g;
 /** At least one letter, digit, punctuation mark or symbol. */

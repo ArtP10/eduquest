@@ -3,7 +3,9 @@
 // described here: it travels through @colyseus/schema and its classes stay
 // server-side. Only the private, per-player messages and the result shape live
 // here, so the correct answer of a chest question can never leak into a type
-// the client receives.
+// the client receives before the question is over: `QuestionMessage` has no
+// correct index, and only the private `ChestResultMessage` reveals it, after
+// resolution.
 
 /** Colyseus room type name registered by the server (`client.create(...)`). */
 export const BATTLE_ROYALE_ROOM_NAME = 'battle_royale';
@@ -25,11 +27,16 @@ export const BR_MESSAGE = {
   move: 'move',
   attack: 'attack',
   useItem: 'useItem',
+  /** `OpenChestRequest`; answered with `question` or `rejected`. */
   openChest: 'openChest',
+  /** `AnswerRequest`; only the first answer per question counts, later ones are ignored. */
   answer: 'answer',
   // server -> client (private)
+  /** `QuestionMessage`, only to the player who opened the chest. */
   question: 'question',
+  /** `ChestResultMessage`, only to that player, once the question resolves. */
   chestResult: 'chestResult',
+  /** `RejectedMessage`. */
   rejected: 'rejected'
 } as const;
 
@@ -88,10 +95,12 @@ export interface UseItemInput {
   itemId: string;
 }
 
+/** Chest ids are the keys of the synced `chests` map (e.g. `c12`). */
 export interface OpenChestRequest {
   chestId: string;
 }
 
+/** Answer to the open question of `chestId`; `choiceIndex` must be an integer 0-3. */
 export interface AnswerRequest {
   chestId: string;
   choiceIndex: 0 | 1 | 2 | 3;
@@ -109,26 +118,49 @@ export interface QuestionMessage {
   choices: [string, string, string, string];
   /** Time limit of this question, from the quiz. */
   seconds: number;
-  /** Server epoch ms after which the answer is treated as a timeout. */
+  /**
+   * Match time (ms since start, the same clock as the synced `timeMs`) at
+   * which the question times out. Countdown: `deadline - state.timeMs`.
+   */
   deadline: number;
 }
 
 export type LootCategory = 'ammo' | 'health' | 'speed';
 
-export type ChestOutcome = 'loot' | 'wrong' | 'timeout';
+/**
+ * How a chest question ended. Only `correct` gives loot; `discarded` means
+ * the player was knocked out, disconnected or the match ended while answering.
+ */
+export type ChestOutcome = 'correct' | 'wrong' | 'timeout' | 'discarded';
+
+export interface ChestLoot {
+  kind: LootCategory;
+  /**
+   * Mudballs actually added (`ammo`) or HP actually restored (`health`),
+   * after the caps (may be 0 when already full). Omitted for `speed`: the
+   * boost end time is in the synced player state (`boostUntil`).
+   */
+  amount?: number;
+}
 
 export interface ChestResultMessage {
   chestId: string;
   outcome: ChestOutcome;
-  /** Present only when `outcome === 'loot'`. */
-  loot?: LootCategory;
+  /**
+   * The correct choice, revealed only after the question has resolved, as
+   * learning feedback (design.md §4). Never sent before resolution.
+   */
+  correctIndex: 0 | 1 | 2 | 3;
+  /** Present only when `outcome === 'correct'`. */
+  loot?: ChestLoot;
 }
 
 export type RejectReason =
+  // `openChest` rejections
   | 'out-of-range'
   | 'chest-unavailable'
   | 'already-answering'
-  | 'not-alive'
+  | 'knocked-out'
   | 'not-playing'
   // `start` rejections
   | 'not-host'

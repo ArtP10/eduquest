@@ -28,6 +28,34 @@ export interface SimPlayer {
   moveY: number;
   /** A throw requested since the last tick; the latest aim wins. */
   pendingAttack: Vec2 | undefined;
+  /**
+   * The open chest question, if any. Server-only: never synced (the schema
+   * only gets an `answering` flag). While set, move and attack inputs are
+   * ignored but the player can still be damaged.
+   */
+  answering: AnsweringState | undefined;
+  /** Chest questions served this match (for results). */
+  questionsServed: number;
+  /** Chest questions answered correctly before the deadline (for results). */
+  questionsCorrect: number;
+  /** Every chest question served, in order, with how it ended (for results). */
+  answerLog: AnswerRecord[];
+}
+
+export interface AnsweringState {
+  chestId: string;
+  /** Index into the quiz questions. */
+  questionIndex: number;
+  /** Match time after which the question times out. */
+  deadlineMs: number;
+}
+
+/** How a chest question ended. Only `correct` rolls loot. */
+export type ChestOutcome = 'correct' | 'wrong' | 'timeout' | 'discarded';
+
+export interface AnswerRecord {
+  questionIndex: number;
+  outcome: ChestOutcome;
 }
 
 export interface SimProjectile {

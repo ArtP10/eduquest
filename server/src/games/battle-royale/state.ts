@@ -27,6 +27,12 @@ export const Player = schema(
     alive: t.boolean().default(true),
     /** False while disconnected (within the reconnection grace period). */
     connected: t.boolean().default(true),
+    /**
+     * True while answering a chest question (can't move or attack, can be
+     * hit). Only the flag is synced: the question and its answer travel in
+     * private messages to this player, never in the state.
+     */
+    answering: t.boolean(),
     kills: t.uint8(),
     /**
      * 0 while still in the match; 1 = winner or shared first place in a draw.
@@ -69,6 +75,28 @@ export const ZoneState = schema(
 );
 export type ZoneState = SchemaType<typeof ZoneState>;
 
+/** `BrChest.state` values (uint8 on the wire). */
+export const CHEST_STATE = { closed: 0, locked: 1, opened: 2 } as const;
+export type ChestStateCode = (typeof CHEST_STATE)[keyof typeof CHEST_STATE];
+
+/**
+ * A chest on the map. Position and id never change after the match starts,
+ * so after the first full sync only `state` produces patches. Who holds a
+ * locked chest is not synced (players see `answering` on the player).
+ */
+export const Chest = schema(
+  {
+    /** Key in `chests` (e.g. `c12`); what `openChest` sends. */
+    id: t.string(),
+    x: t.uint16(),
+    y: t.uint16(),
+    /** See `CHEST_STATE`: 0 closed, 1 locked (someone is answering), 2 opened. */
+    state: t.uint8()
+  },
+  'BrChest'
+);
+export type Chest = SchemaType<typeof Chest>;
+
 export type BattleRoyalePhase = 'lobby' | 'playing' | 'ended';
 
 export const BattleRoyaleState = schema(
@@ -93,6 +121,8 @@ export const BattleRoyaleState = schema(
     winnerId: t.string(),
     players: t.map(Player),
     projectiles: t.map(Projectile),
+    /** Filled when the match starts (every chest closed). */
+    chests: t.map(Chest),
     zone: t.ref(ZoneState)
   },
   'BattleRoyaleState'

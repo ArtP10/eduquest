@@ -47,9 +47,21 @@ describe('createMatch', () => {
 
   it('shuffles spawns deterministically by seed', () => {
     const arena = createArena();
-    const pos = (seed: string) => [...createMatch({ arena, balance, playerIds: ['a', 'b', 'c'], seed }).players.values()].map((p) => [p.x, p.y]);
+    const pos = (seed: string) =>
+      [...createMatch({ arena, balance, playerIds: ['a', 'b', 'c'], seed, seedSalt: 'test' }).players.values()].map((p) => [p.x, p.y]);
     expect(pos('same')).toEqual(pos('same'));
     expect(pos('one')).not.toEqual(pos('two'));
+  });
+
+  it('mixes a server-side salt into the seeds: same room id, different salt, different shuffle', () => {
+    const arena = createArena();
+    const ids = Array.from({ length: 10 }, (_, i) => `p${i}`);
+    const pos = (seedSalt?: string) =>
+      [...createMatch({ arena, balance, playerIds: ids, seed: 'room', seedSalt }).players.values()].map((p) => `${p.x},${p.y}`);
+    expect(pos('s1')).toEqual(pos('s1'));
+    expect(pos('s1')).not.toEqual(pos('s2'));
+    // The default salt is random per match.
+    expect(pos()).not.toEqual(pos());
   });
 
   it('refuses more players than spawn points', () => {
@@ -129,10 +141,10 @@ describe('stepMatch', () => {
     for (let i = 0; i < zoneBalance.tickRate; i++) events.push(stepMatch(match, dt));
     const kos = events.flatMap((e) => e.knockOuts);
     expect(kos.map((k) => k.byId)).toEqual([undefined, undefined]);
-    // Same tick: both share the placement of the 3 players in before it.
-    expect(kos.map((k) => [k.playerId, k.placement])).toEqual([['out1', 3], ['out2', 3]]);
-    expect(match.players.get('out1')!.placement).toBe(3);
-    expect(match.players.get('out2')!.placement).toBe(3);
+    // Same tick: both share the best placement of the tie group (1 left + 1).
+    expect(kos.map((k) => [k.playerId, k.placement])).toEqual([['out1', 2], ['out2', 2]]);
+    expect(match.players.get('out1')!.placement).toBe(2);
+    expect(match.players.get('out2')!.placement).toBe(2);
     expect(match).toMatchObject({ ended: true, winnerId: 'in' });
     expect(match.players.get('in')!.placement).toBe(1);
   });
@@ -147,8 +159,9 @@ describe('stepMatch', () => {
     const match = createMatch({ arena: openArena(1000, spawnPoints), balance: zoneBalance, playerIds: ids, seed: 'z4' });
     spawnPoints.forEach((p, i) => Object.assign([...match.players.values()][i]!, p));
     for (let i = 0; i < 2 * zoneBalance.tickRate; i++) stepMatch(match, dt);
-    expect(match.players.get('out1')!.placement).toBe(4);
-    expect(match.players.get('out2')!.placement).toBe(4);
+    // 2 still in after the tick: both tied players are 3rd.
+    expect(match.players.get('out1')!.placement).toBe(3);
+    expect(match.players.get('out2')!.placement).toBe(3);
     expect(match.ended).toBe(false);
   });
 

@@ -21,6 +21,10 @@ export function makePlayer(overrides: Partial<SimPlayer> & { id: string }): SimP
     moveX: 0,
     moveY: 0,
     pendingAttack: undefined,
+    answering: undefined,
+    questionsServed: 0,
+    questionsCorrect: 0,
+    answerLog: [],
     ...overrides
   };
 }

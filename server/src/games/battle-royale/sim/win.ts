@@ -10,7 +10,7 @@ export interface WinCheck {
  * The match ends when at most one player is still in it. With one left,
  * that player wins; with none (everyone remaining knocked out on the same
  * tick) the match is a draw: no winner, and the players of that last
- * knock-out share first place (see `resolveWinCondition`).
+ * knock-out share first place (see `knockOutBatchPlacement`).
  */
 export function checkWinCondition(players: Iterable<SimPlayer>): WinCheck {
   let alive: SimPlayer | undefined;
@@ -25,13 +25,15 @@ export function checkWinCondition(players: Iterable<SimPlayer>): WinCheck {
 }
 
 /**
- * Placement for players knocked out now: the number of players still in the
- * match before it, so the first one out of 30 is 30th. Players knocked out on
- * the same tick share it (the count is taken once, at the start of the
- * tick's resolution), so the result never depends on join order.
+ * Placement for a batch of players knocked out together (one tick, or a
+ * single knock-out outside a tick), called once the whole batch is out:
+ * players still in the match + 1. Ties share the best placement of the tie
+ * group (standard competition ranking): out of 3, two knocked out together
+ * with one left are both 2nd; the first one out of 30 alone is 30th; if
+ * nobody is left (a draw) the batch shares 1st. Never depends on join order.
  */
-export function nextKnockOutPlacement(players: Iterable<SimPlayer>): number {
+export function knockOutBatchPlacement(players: Iterable<SimPlayer>): number {
   let alive = 0;
   for (const player of players) if (player.alive) alive++;
-  return alive;
+  return alive + 1;
 }

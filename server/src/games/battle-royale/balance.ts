@@ -67,6 +67,9 @@ export interface Balance {
   chestInteractionRange: number;
   chestMinSpacing: number;
   chestCount: number;
+  /** Bounds of a chest question's time limit (the quiz's own `seconds` is clamped to them). */
+  minQuestionSeconds: number;
+  maxQuestionSeconds: number;
 }
 
 /** Base movement speed, px/s. */
@@ -133,7 +136,9 @@ export function createBalance({
 
     chestInteractionRange: 80,
     chestMinSpacing: Math.round(baseSpeed * CHEST_WALK_SECONDS * 0.7),
-    chestCount: Math.round(chestGrid * chestGrid)
+    chestCount: Math.round(chestGrid * chestGrid),
+    minQuestionSeconds: 3,
+    maxQuestionSeconds: 60
   };
 }
 

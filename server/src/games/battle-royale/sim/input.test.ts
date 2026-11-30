@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeAim, sanitizeDisplayName, sanitizeMove } from './input.js';
+import { sanitizeAim, sanitizeAnswer, sanitizeChestId, sanitizeDisplayName, sanitizeMove } from './input.js';
+
+describe('sanitizeChestId / sanitizeAnswer', () => {
+  it('accepts a short string chest id only', () => {
+    expect(sanitizeChestId({ chestId: 'c12' })).toBe('c12');
+    for (const bad of [undefined, null, 'c1', 5, {}, { chestId: 5 }, { chestId: '' }, { chestId: 'c'.repeat(17) }, { chestId: ['c1'] }]) {
+      expect(sanitizeChestId(bad)).toBeUndefined();
+    }
+  });
+
+  it('accepts an integer choice 0-3 with a valid chest id', () => {
+    expect(sanitizeAnswer({ chestId: 'c1', choiceIndex: 0 })).toEqual({ chestId: 'c1', choiceIndex: 0 });
+    expect(sanitizeAnswer({ chestId: 'c1', choiceIndex: 3, correct: true })).toEqual({ chestId: 'c1', choiceIndex: 3 });
+    for (const choiceIndex of [-1, 4, 1.5, '1', Number.NaN, Infinity, null, undefined]) {
+      expect(sanitizeAnswer({ chestId: 'c1', choiceIndex })).toBeUndefined();
+    }
+    expect(sanitizeAnswer({ choiceIndex: 1 })).toBeUndefined();
+    expect(sanitizeAnswer('c1:1')).toBeUndefined();
+  });
+});
 
 describe('sanitizeMove', () => {
   it('keeps vectors of length <= 1 (analog input)', () => {

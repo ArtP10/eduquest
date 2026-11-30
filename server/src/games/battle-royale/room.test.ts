@@ -23,11 +23,28 @@ const quiz: Quiz = {
   title: 'Planets',
   questions: [{ text: 'Largest planet?', choices: ['Mars', 'Jupiter', 'Venus', 'Earth'], correctIndex: 1, seconds: 15 }]
 };
+/** A 1 s question, for timeouts. */
+const fastQuiz: Quiz = {
+  id: 'quiz-fast',
+  title: 'Quick',
+  questions: [{ text: 'Red planet?', choices: ['Venus', 'Earth', 'Mars', 'Saturn'], correctIndex: 2, seconds: 1 }]
+};
+/**
+ * A 30 s question, for tests that keep a question open through a sequence of
+ * hits (each hit waits out the throw cooldown), so the window never depends
+ * on load.
+ */
+const longQuiz: Quiz = {
+  id: 'quiz-long',
+  title: 'Long',
+  questions: [{ text: 'Closest star?', choices: ['Sirius', 'Vega', 'Rigel', 'The Sun'], correctIndex: 3, seconds: 30 }]
+};
+const quizzes = new Map([quiz, fastQuiz, longQuiz].map((q) => [q.id, q]));
 
 const verifyToken = vi.fn(async (token: string) => (token === 'good-token' ? { userId: 'user-1' } : null));
 const platform: PlatformServices = {
   auth: { verifyToken },
-  quizzes: { getForPlay: async (quizId) => (quizId === quiz.id ? quiz : null) },
+  quizzes: { getForPlay: async (quizId) => quizzes.get(quizId) ?? null },
   matches: {
     persist: async () => {
       throw new Error('not used yet');
@@ -40,15 +57,23 @@ const balance = {
   ...createBalance(),
   reconnectGraceSeconds: 1,
   // No zone pressure during these tests.
-  zoneStages: [{ waitSeconds: 3600, shrinkSeconds: 1, endRadiusFraction: 1, damagePerSecond: 10 }]
+  zoneStages: [{ waitSeconds: 3600, shrinkSeconds: 1, endRadiusFraction: 1, damagePerSecond: 10 }],
+  // Keeps the timeout test short (production minimum is 3 s; the clamp is unit-tested in sim/chests.test.ts).
+  minQuestionSeconds: 1,
+  // Loot is always ammo here so its effect can be asserted (weights are unit-tested in sim/loot.test.ts).
+  lootWeights: { ammo: 1, health: 0, speed: 0 }
 };
+const ring = (radius: number) =>
+  Array.from({ length: 32 }, (_, i) => ({
+    x: Math.round(500 + radius * Math.cos((i / 32) * 2 * Math.PI)),
+    y: Math.round(500 + radius * Math.sin((i / 32) * 2 * Math.PI))
+  }));
 const arena: Arena = {
   size: 1000,
   obstacles: [],
-  spawnPoints: Array.from({ length: 32 }, (_, i) => ({
-    x: Math.round(500 + 150 * Math.cos((i / 32) * 2 * Math.PI)),
-    y: Math.round(500 + 150 * Math.sin((i / 32) * 2 * Math.PI))
-  }))
+  spawnPoints: ring(150),
+  // One chest 40 px outside every spawn point.
+  chestPositions: ring(190)
 };
 
 const tickMs = 1000 / balance.tickRate;
@@ -69,12 +94,17 @@ let transport: BattleRoyaleTransport;
 let endpoint: string;
 const open: ColyseusRoom[] = [];
 
-function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
+function waitFor(predicate: () => boolean, timeoutMs = 4000, describe?: () => string): Promise<void> {
   const started = Date.now();
+  // Created here so the stack points at the caller, not the timer.
+  const timeout = new Error('waitFor timed out');
   return new Promise((resolve, reject) => {
     const tick = () => {
       if (predicate()) return resolve();
-      if (Date.now() - started > timeoutMs) return reject(new Error('waitFor timed out'));
+      if (Date.now() - started > timeoutMs) {
+        if (describe) timeout.message += `: ${describe()}`;
+        return reject(timeout);
+      }
       setTimeout(tick, 10);
     };
     tick();
@@ -82,6 +112,17 @@ function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Waits until the room's match clock has advanced by `ticks` ticks. Use it
+ * instead of a fixed sleep for "nothing else happens" checks and cooldowns:
+ * under load match time can fall behind wall time. Returns at once if the
+ * match is not running (its clock is stopped).
+ */
+async function waitTicks(room: ColyseusRoom, ticks: number): Promise<void> {
+  const from = room.state.timeMs;
+  await waitFor(() => room.state.phase !== 'playing' || room.state.timeMs >= from + ticks * tickMs, 8000);
+}
 
 function track(room: ColyseusRoom): ColyseusRoom {
   // Tests drive drops/reconnects explicitly.
@@ -100,8 +141,8 @@ async function join(host: ColyseusRoom, displayName: string, options: Record<str
   return track(await new ColyseusClient(endpoint).joinById(host.roomId, { displayName, ...options }));
 }
 
-async function lobbyWith(count: number): Promise<ColyseusRoom[]> {
-  const host = await createRoom();
+async function lobbyWith(count: number, options: Record<string, unknown> = {}): Promise<ColyseusRoom[]> {
+  const host = await createRoom(options);
   const all = [host];
   for (let i = 1; i < count; i++) all.push(await join(host, `Player ${i}`));
   await waitFor(() => all.every((r) => r.state?.players?.size === count));
@@ -117,15 +158,43 @@ function me(room: ColyseusRoom) {
   return room.state.players.get(room.sessionId);
 }
 
+/**
+ * Beyond this distance from the center a player can't be touched by a
+ * mudball thrown between two spawn points: every such path is a chord of the
+ * spawn ring (radius 150), which stays inside it.
+ */
+const CLEAR_OF_FIRE_RADIUS = 150 + balance.playerRadius + balance.mudballRadius + 10;
+
+/**
+ * Walks a bystander radially out of the spawn ring and stops it there. Needed
+ * before any `hit()` in a match with 3+ players: spawns are shuffled and only
+ * ~29 px apart, so a third player next to the thrower or the target can take
+ * the mudball instead (about 5% of layouts).
+ */
+async function stepAside(room: ColyseusRoom): Promise<void> {
+  const center = arena.size / 2;
+  const fromCenter = () => Math.hypot(me(room).x - center, me(room).y - center);
+  room.send('move', { x: me(room).x - center, y: me(room).y - center });
+  await waitFor(() => fromCenter() >= CLEAR_OF_FIRE_RADIUS, 8000);
+  room.send('move', { x: 0, y: 0 });
+  await waitTicks(room, 2);
+}
+
 /** Throws a mudball from `from` straight at `target` and waits for the hit to sync. */
 async function hit(from: ColyseusRoom, target: ColyseusRoom): Promise<void> {
   const self = me(from);
   const other = me(target);
   const health = other.health;
   from.send('attack', { aimX: other.x - self.x, aimY: other.y - self.y });
-  await waitFor(() => other.health < health || !other.alive);
-  // Let the throw cooldown pass.
-  await sleep(balance.throwCooldownMs + 50);
+  await waitFor(
+    () => other.health < health || !other.alive,
+    4000,
+    () =>
+      `no hit from ${from.sessionId} on ${target.sessionId}; players ` +
+      JSON.stringify([...from.state.players.values()].map((p: { id: string; x: number; y: number; health: number; alive: boolean }) => [p.id, p.x, p.y, p.health, p.alive]))
+  );
+  // Let the throw cooldown pass (in match time).
+  await waitTicks(from, Math.ceil(balance.throwCooldownMs / tickMs) + 1);
 }
 
 beforeAll(async () => {
@@ -339,13 +408,7 @@ describe('battle royale room: simulation', () => {
   it('a knocked-out player cannot act while the match goes on', async () => {
     const [host, guest, third] = await lobbyWith(3);
     await start(host!);
-    // Spawns are on a circle; walking the third player outward keeps them
-    // clear of the line between the other two.
-    const out = { x: me(third!).x - arena.size / 2, y: me(third!).y - arena.size / 2 };
-    third!.send('move', out);
-    await sleep(300);
-    third!.send('move', { x: 0, y: 0 });
-    await sleep(100);
+    await stepAside(third!);
 
     for (let i = 0; i < 5; i++) await hit(host!, guest!);
     expect(me(guest!)).toMatchObject({ alive: false, placement: 3 });
@@ -427,4 +490,266 @@ describe('battle royale room: disconnects', () => {
     expect(me(host!).placement).toBe(1);
     await leaveAll([host!]);
   }, 10_000);
+});
+
+describe('battle royale room: chests', () => {
+  interface Inbox {
+    question: Array<Record<string, unknown>>;
+    chestResult: Array<Record<string, unknown>>;
+    rejected: Array<Record<string, unknown>>;
+  }
+
+  function inbox(room: ColyseusRoom): Inbox {
+    const box: Inbox = { question: [], chestResult: [], rejected: [] };
+    room.onMessage('question', (m) => box.question.push(m));
+    room.onMessage('chestResult', (m) => box.chestResult.push(m));
+    room.onMessage('rejected', (m) => box.rejected.push(m));
+    return box;
+  }
+
+  /** Every message a client receives (no specific handlers registered), for leak checks. */
+  function allMessages(room: ColyseusRoom): Array<[unknown, unknown]> {
+    const seen: Array<[unknown, unknown]> = [];
+    room.onMessage('*', (type, m) => seen.push([type, m]));
+    return seen;
+  }
+
+  interface ChestView {
+    id: string;
+    x: number;
+    y: number;
+    state: number;
+  }
+
+  const distance = (room: ColyseusRoom, c: ChestView) => Math.hypot(c.x - me(room).x, c.y - me(room).y);
+
+  /** Closed chests sorted by distance from this player. */
+  function chestsByDistance(room: ColyseusRoom): ChestView[] {
+    return ([...room.state.chests.values()] as ChestView[])
+      .filter((c) => c.state === 0)
+      .sort((a, b) => distance(room, a) - distance(room, b));
+  }
+
+  async function openNearest(room: ColyseusRoom, box: Inbox): Promise<string> {
+    const chest = chestsByDistance(room)[0]!;
+    const count = box.question.length;
+    room.send('openChest', { chestId: chest.id });
+    await waitFor(() => box.question.length > count);
+    await waitFor(() => me(room).answering === true && room.state.chests.get(chest.id).state === 1);
+    return chest.id;
+  }
+
+  async function expectRejected(box: Inbox, reason: string): Promise<void> {
+    await waitFor(() => box.rejected.length > 0);
+    expect(box.rejected.shift()).toEqual({ type: 'openChest', reason });
+  }
+
+  it('starts with every chest closed; only the opener gets the question, with no correct index anywhere', async () => {
+    const [host, guest] = await lobbyWith(2);
+    const box = inbox(host!);
+    const guestSeen = allMessages(guest!);
+    await start(host!);
+    await waitFor(() => host!.state.chests.size === arena.chestPositions!.length);
+    expect(([...host!.state.chests.values()] as ChestView[]).every((c) => c.state === 0)).toBe(true);
+
+    const chestId = await openNearest(host!, box);
+    const question = box.question[0]!;
+    expect(question).toEqual({
+      chestId,
+      text: 'Largest planet?',
+      choices: ['Mars', 'Jupiter', 'Venus', 'Earth'],
+      seconds: 15,
+      deadline: expect.any(Number)
+    });
+    expect(question.deadline as number).toBeGreaterThan(host!.state.timeMs);
+    expect(question.deadline as number).toBeLessThanOrEqual(host!.state.timeMs + 15_000);
+
+    // The synced state carries only the flag and the chest state.
+    await waitTicks(host!, 2);
+    for (const room of [host!, guest!]) {
+      const json = JSON.stringify(room.state.toJSON());
+      expect(json).not.toContain('correctIndex');
+      expect(json).not.toContain('Largest planet?');
+      expect(json).not.toContain('Jupiter');
+    }
+    expect(guest!.state.players.get(host!.sessionId).answering).toBe(true);
+    expect(guestSeen).toEqual([]);
+    await leaveAll([host!, guest!]);
+  });
+
+  it('a correct answer gives loot (ammo here) and consumes the chest; only then is the correct index revealed', async () => {
+    const [host, guest] = await lobbyWith(2);
+    const box = inbox(host!);
+    const guestSeen = allMessages(guest!);
+    await start(host!);
+    const chestId = await openNearest(host!, box);
+    host!.send('answer', { chestId, choiceIndex: 1 });
+    await waitFor(() => box.chestResult.length === 1);
+    expect(box.chestResult[0]).toEqual({ chestId, outcome: 'correct', correctIndex: 1, loot: { kind: 'ammo', amount: balance.ammoLoot } });
+    // Sent after the patch: the state already shows the loot.
+    expect(me(host!)).toMatchObject({ ammo: balance.startAmmo + balance.ammoLoot, answering: false });
+    expect(host!.state.chests.get(chestId).state).toBe(2);
+    expect(guestSeen).toEqual([]);
+    await leaveAll([host!, guest!]);
+  });
+
+  it('a wrong answer gives no loot and consumes the chest; a second answer is ignored', async () => {
+    const [host, guest] = await lobbyWith(2);
+    const box = inbox(host!);
+    await start(host!);
+    const chestId = await openNearest(host!, box);
+    host!.send('answer', { chestId, choiceIndex: 3 });
+    host!.send('answer', { chestId, choiceIndex: 1 });
+    await waitFor(() => box.chestResult.length === 1);
+    await waitTicks(host!, 4);
+    expect(box.chestResult).toEqual([{ chestId, outcome: 'wrong', correctIndex: 1 }]);
+    expect(me(host!)).toMatchObject({ ammo: balance.startAmmo, answering: false });
+    expect(host!.state.chests.get(chestId).state).toBe(2);
+    await leaveAll([host!, guest!]);
+  });
+
+  it('no answer before the time limit is a timeout: no loot, chest consumed', async () => {
+    const host = await createRoom({ quizId: fastQuiz.id });
+    const guest = await join(host, 'Guest');
+    await waitFor(() => host.state.players.size === 2);
+    const box = inbox(host);
+    await start(host);
+    const chestId = await openNearest(host, box);
+    expect(box.question[0]).toMatchObject({ seconds: 1 });
+    // Generous wall-clock bound: the 1 s limit runs on match time, which lags under load.
+    await waitFor(() => box.chestResult.length === 1, 10_000);
+    expect(box.chestResult[0]).toEqual({ chestId, outcome: 'timeout', correctIndex: 2 });
+    expect(me(host)).toMatchObject({ ammo: balance.startAmmo, answering: false });
+    expect(host.state.chests.get(chestId).state).toBe(2);
+    // Too late to answer now.
+    host.send('answer', { chestId, choiceIndex: 2 });
+    await waitTicks(host, 3);
+    expect(box.chestResult).toHaveLength(1);
+    await leaveAll([host, guest]);
+  });
+
+  it('rejects out of range, locked, opened, already answering, wrong phase, malformed and knocked-out requests', async () => {
+    const lobby = await createRoom();
+    const lobbyBox = inbox(lobby);
+    lobby.send('openChest', { chestId: 'c0' });
+    await expectRejected(lobbyBox, 'not-playing');
+    await leaveAll([lobby]);
+
+    const [host, guest, third] = await lobbyWith(3);
+    const box = inbox(host!);
+    const guestBox = inbox(guest!);
+    await start(host!);
+
+    const far = chestsByDistance(host!).at(-1)!;
+    expect(distance(host!, far)).toBeGreaterThan(balance.chestInteractionRange);
+    host!.send('openChest', { chestId: far.id });
+    await expectRejected(box, 'out-of-range');
+
+    for (const bad of ['garbage', { chestId: 5 }, { chestId: 'c'.repeat(200) }, { chestId: 'nope' }, null]) {
+      host!.send('openChest', bad);
+      await expectRejected(box, 'chest-unavailable');
+    }
+
+    const chestId = await openNearest(host!, box);
+    // Locked to the host.
+    guest!.send('openChest', { chestId });
+    await expectRejected(guestBox, 'chest-unavailable');
+    // The host can't open another one while answering.
+    const second = chestsByDistance(host!).find((c) => distance(host!, c) <= balance.chestInteractionRange)!;
+    host!.send('openChest', { chestId: second.id });
+    await expectRejected(box, 'already-answering');
+    // Malformed answers are ignored and don't use up the answer.
+    for (const bad of [{ chestId, choiceIndex: '1' }, { chestId, choiceIndex: 1.5 }, { chestId, choiceIndex: 7 }, { chestId: 'c999', choiceIndex: 1 }, 'x']) {
+      host!.send('answer', bad);
+    }
+    await waitTicks(host!, 3);
+    expect(box.chestResult).toEqual([]);
+    expect(me(host!).answering).toBe(true);
+    host!.send('answer', { chestId, choiceIndex: 0 });
+    await waitFor(() => box.chestResult.length === 1);
+    // Opened now.
+    host!.send('openChest', { chestId });
+    await expectRejected(box, 'chest-unavailable');
+    expect(box.question).toHaveLength(1);
+    expect(guestBox.question).toHaveLength(0);
+
+    // A knocked-out player can't open chests.
+    await stepAside(third!);
+    for (let i = 0; i < 5; i++) await hit(host!, guest!);
+    expect(me(guest!).alive).toBe(false);
+    guest!.send('openChest', { chestId: chestsByDistance(guest!)[0]!.id });
+    await expectRejected(guestBox, 'knocked-out');
+
+    // A huge payload is cut off by the transport (that socket drops); the match goes on.
+    third!.send('openChest', { chestId: 'x'.repeat(1_000_000) });
+    await waitFor(() => host!.state.players.get(third!.sessionId).connected === false, 8000);
+    await waitTicks(host!, 2);
+    expect(host!.state.phase).toBe('playing');
+    await leaveAll([host!, guest!, third!]);
+  }, 15_000);
+
+  it('while answering, move and attack are ignored but hits still lower health', async () => {
+    const [host, guest] = await lobbyWith(2, { quizId: longQuiz.id });
+    const box = inbox(host!);
+    await start(host!);
+    await openNearest(host!, box);
+    const pos = { x: me(host!).x, y: me(host!).y };
+    host!.send('move', { x: 1, y: 0 });
+    host!.send('attack', { aimX: me(guest!).x - pos.x, aimY: me(guest!).y - pos.y });
+    await waitTicks(host!, 6);
+    expect({ x: me(host!).x, y: me(host!).y }).toEqual(pos);
+    expect(me(host!).ammo).toBe(balance.startAmmo);
+    expect(me(guest!).health).toBe(balance.maxHealth);
+
+    await hit(guest!, host!);
+    expect(me(host!)).toMatchObject({ health: balance.maxHealth - balance.heartHp, answering: true });
+    await leaveAll([host!, guest!]);
+  });
+
+  it('knocked out while answering: the question is discarded, no loot, chest consumed', async () => {
+    const [host, guest, third] = await lobbyWith(3, { quizId: longQuiz.id });
+    const box = inbox(host!);
+    await start(host!);
+    await stepAside(third!);
+    const chestId = await openNearest(host!, box);
+    expect(box.question[0]).toMatchObject({ seconds: 30 });
+    for (let i = 0; i < 5; i++) await hit(guest!, host!);
+    await waitFor(() => box.chestResult.length === 1);
+    expect(box.chestResult[0]).toEqual({ chestId, outcome: 'discarded', correctIndex: 3 });
+    expect(me(host!)).toMatchObject({ alive: false, answering: false, ammo: balance.startAmmo });
+    expect(host!.state.chests.get(chestId).state).toBe(2);
+    // Answering after the knock-out does nothing.
+    host!.send('answer', { chestId, choiceIndex: 3 });
+    await waitTicks(host!, 3);
+    expect(box.chestResult).toHaveLength(1);
+    await leaveAll([host!, guest!, third!]);
+  }, 15_000);
+
+  it('a disconnect while answering discards the question; without a return the player is knocked out', async () => {
+    const [host, guest, third] = await lobbyWith(3);
+    const box = inbox(guest!);
+    await start(host!);
+    const chestId = await openNearest(guest!, box);
+    const sessionId = guest!.sessionId;
+    await guest!.leave(false);
+    await waitFor(() => host!.state.players.get(sessionId).connected === false);
+    await waitFor(() => host!.state.chests.get(chestId).state === 2);
+    expect(host!.state.players.get(sessionId)).toMatchObject({ alive: true, answering: false, ammo: balance.startAmmo });
+    await waitFor(() => host!.state.players.get(sessionId).alive === false, balance.reconnectGraceSeconds * 1000 + 2000);
+    expect(host!.state.players.get(sessionId).placement).toBe(3);
+    await leaveAll([host!, third!]);
+  }, 10_000);
+
+  it('a consented leave while answering consumes the chest too', async () => {
+    const [host, guest, third] = await lobbyWith(3);
+    const box = inbox(guest!);
+    await start(host!);
+    const chestId = await openNearest(guest!, box);
+    const sessionId = guest!.sessionId;
+    await guest!.leave();
+    await waitFor(() => host!.state.players.get(sessionId).alive === false);
+    expect(host!.state.chests.get(chestId).state).toBe(2);
+    expect(host!.state.players.get(sessionId).answering).toBe(false);
+    await leaveAll([host!, third!]);
+  });
 });

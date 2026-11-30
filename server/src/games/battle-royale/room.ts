@@ -2,6 +2,9 @@ import { ErrorCode, Room, ServerError, type AuthContext, type Client } from '@co
 import type {
   BR_JOIN_ERROR as SharedJoinError,
   BR_MESSAGE as SharedMessage,
+  BrMessageType,
+  ChestResultMessage,
+  QuestionMessage,
   RejectedMessage,
   RejectReason
 } from '@eduquest/shared/games/battle-royale/messages';
@@ -10,18 +13,33 @@ import type { GameRoomStatus } from '../../platform/games.js';
 import type { RoomDirectory } from '../../platform/rooms.js';
 import type { PlatformServices } from '../../platform/services.js';
 import { BALANCE, type Balance } from './balance.js';
-import { createArena, type Arena } from './map/arena.js';
-import { sanitizeAim, sanitizeDisplayName, sanitizeMove } from './sim/input.js';
+import { createArena, scatterChestPositions, type Arena } from './map/arena.js';
+import type { ChestState } from './sim/chests.js';
+import { sanitizeAim, sanitizeAnswer, sanitizeChestId, sanitizeDisplayName, sanitizeMove } from './sim/input.js';
 import {
+  answerChest,
+  clearInputs,
   createMatch,
+  discardAnswer,
   knockOut,
+  openChest,
   requestAttack,
   resolveWinCondition,
   setMoveInput,
   stepMatch,
+  takeChestResults,
+  type ChestResolution,
   type MatchSim
 } from './sim/match.js';
-import { BattleRoyaleState, Player, Projectile, type BattleRoyalePhase } from './state.js';
+import {
+  BattleRoyaleState,
+  Chest,
+  CHEST_STATE,
+  Player,
+  Projectile,
+  type BattleRoyalePhase,
+  type ChestStateCode
+} from './state.js';
 
 export const BATTLE_ROYALE_GAME_ID = 'battle-royale';
 export const BATTLE_ROYALE_MAX_PLAYERS = BALANCE.maxPlayers;
@@ -29,12 +47,21 @@ export const BATTLE_ROYALE_MAX_PLAYERS = BALANCE.maxPlayers;
 // Declared here rather than imported as values so the server never loads a
 // `.ts` file from the shared package at runtime; `typeof` keeps them in sync
 // with the shared contract at compile time.
-const MSG: Pick<typeof SharedMessage, 'start' | 'move' | 'attack' | 'rejected'> = {
+const MSG: Pick<
+  typeof SharedMessage,
+  'start' | 'move' | 'attack' | 'openChest' | 'answer' | 'question' | 'chestResult' | 'rejected'
+> = {
   start: 'start',
   move: 'move',
   attack: 'attack',
+  openChest: 'openChest',
+  answer: 'answer',
+  question: 'question',
+  chestResult: 'chestResult',
   rejected: 'rejected'
 };
+
+const CHEST_STATE_CODE: Record<ChestState, ChestStateCode> = CHEST_STATE;
 export const BR_JOIN_ERROR: typeof SharedJoinError = {
   displayNameRequired: 'A display name is required.',
   quizRequired: 'A quiz is required.',
@@ -52,7 +79,8 @@ const JOIN_HEADROOM = 10;
 
 /**
  * Flood guard: Colyseus disconnects a client above this rate. Normal play is
- * 20 `move`/s plus a few `attack`s; attacks are also limited by the cooldown.
+ * 20 `move`/s plus a few `attack`s; attacks are also limited by the cooldown,
+ * and `openChest`/`answer` are a handful per minute.
  */
 const MAX_MESSAGES_PER_SECOND = 120;
 
@@ -77,10 +105,15 @@ export interface BattleRoyaleRoomDeps {
   platform: PlatformServices;
   /** Tuning override for tests and scripts; defaults to `BALANCE`. */
   balance?: Balance;
-  /** Map override for tests and scripts; defaults to `createArena(balance.mapSize)`. */
+  /**
+   * Map override for tests and scripts; defaults to `createArena(balance.mapSize)`.
+   * Its `chestPositions`, if set, replace the seeded chest scatter.
+   */
   arena?: Arena;
   /** Simulation step override for tests (fault injection); defaults to `sim/match` `stepMatch`. */
   step?: typeof stepMatch;
+  /** Fixed RNG salt for reproducible tests; defaults to a random secret per match (see `createMatch`). */
+  seedSalt?: string;
 }
 
 interface PlayerAuth {
@@ -108,10 +141,15 @@ function toUint32(value: number): number {
  *
  * Lifecycle: `lobby` (players join; the host starts) → `playing` (fixed-tick
  * authoritative simulation, see sim/) → `ended` (results stay in the state
- * until everyone leaves). The chest/question flow and result persistence
- * plug into `onCreate` (quiz is already loaded) and `endMatch` in phases 4-5.
+ * until everyone leaves). Chests and the per-player question queues are
+ * created at match start; result persistence plugs into `endMatch` (phase 5).
+ *
+ * Chest questions are private: the question goes only to the opener
+ * (`client.send`), the synced state only carries the chest `state` and the
+ * player's `answering` flag, and the correct index is only ever sent to the
+ * answering player inside their `chestResult`, after resolution.
  */
-export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, arena, step = stepMatch }: BattleRoyaleRoomDeps) {
+export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, arena, step = stepMatch, seedSalt }: BattleRoyaleRoomDeps) {
   const map = arena ?? createArena(balance.mapSize);
   if (map.spawnPoints.length < balance.maxPlayers) {
     throw new Error(`Arena has ${map.spawnPoints.length} spawn points for up to ${balance.maxPlayers} players`);
@@ -125,7 +163,10 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
     maxMessagesPerSecond = MAX_MESSAGES_PER_SECOND;
 
     private code = '';
-    /** Kept server-side only: correct answers never reach a client. Used by the chest flow (phase 4). */
+    /**
+     * Kept server-side only: a question reaches its opener without the
+     * correct index, which is revealed to that player only after resolution.
+     */
     private quiz: Quiz | undefined;
     private match: MatchSim | undefined;
     /** Session ids in join order: host succession and spawn order. */
@@ -183,12 +224,14 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
         const aim = sanitizeAim(payload);
         if (this.match && aim) requestAttack(this.match, client.sessionId, aim);
       });
+      this.onMessage(MSG.openChest, (client, payload: unknown) => this.handleOpenChest(client, payload));
+      this.onMessage(MSG.answer, (client, payload: unknown) => this.handleAnswer(client, payload));
       // Diagnostic echo for RTT measurement (load-test script, coexistence test).
       this.onMessage('ping', (client, payload: unknown) => client.send('pong', payload));
       this.onMessage('*', () => {
-        // Other message types (`openChest`, `answer`, `useItem`) are dropped
-        // until the chest flow exists (phase 4). Without this fallback Colyseus
-        // would disconnect the sender.
+        // Other message types (e.g. `useItem`: loot applies at once, there is
+        // no inventory) are dropped. Without this fallback Colyseus would
+        // disconnect the sender.
       });
     }
 
@@ -227,7 +270,15 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       if (this.state.phase !== 'playing' || !player || !simPlayer?.alive) return; // Colyseus calls onLeave next.
 
       player.connected = false;
-      setMoveInput(this.match!, client.sessionId, { x: 0, y: 0 });
+      const match = this.match!;
+      clearInputs(match, client.sessionId);
+      // A disconnect while answering discards the question (no loot, chest
+      // consumed), even if the player comes back within the grace period.
+      this.guarded(() => {
+        discardAnswer(match, client.sessionId);
+        this.sendChestResults(takeChestResults(match));
+        this.syncState();
+      });
       // Seat held for the grace period; if it expires, Colyseus calls onLeave
       // and the player is knocked out there. They stay in the match (and can
       // be hit) meanwhile.
@@ -259,8 +310,9 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
         // Left on purpose, or the reconnection grace period ran out: knocked
         // out of the match with no credit to anyone.
         this.guarded(() => {
-          knockOut(match, sessionId);
+          knockOut(match, sessionId); // also discards an open chest question
           resolveWinCondition(match);
+          this.sendChestResults(takeChestResults(match));
           this.syncState();
           if (match.ended) this.endMatch();
         });
@@ -279,20 +331,103 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       }
     }
 
-    private reject(client: Client, reason: RejectReason): void {
-      const message: RejectedMessage = { type: MSG.start, reason };
+    private reject(client: Client, type: BrMessageType, reason: RejectReason): void {
+      const message: RejectedMessage = { type, reason };
       client.send(MSG.rejected, message);
     }
 
     private handleStart(client: Client): void {
-      if (this.state.phase !== 'lobby') return this.reject(client, 'not-lobby');
-      if (client.sessionId !== this.state.hostId) return this.reject(client, 'not-host');
-      if (this.state.players.size < balance.minPlayers) return this.reject(client, 'not-enough-players');
+      if (this.state.phase !== 'lobby') return this.reject(client, MSG.start, 'not-lobby');
+      if (client.sessionId !== this.state.hostId) return this.reject(client, MSG.start, 'not-host');
+      if (this.state.players.size < balance.minPlayers) return this.reject(client, MSG.start, 'not-enough-players');
       this.startMatch();
     }
 
+    /**
+     * `openChest`: validated by the simulation (alive, not answering, chest
+     * closed, in range). On success the question goes to this client only,
+     * built field by field so the correct index can't ride along.
+     */
+    private handleOpenChest(client: Client, payload: unknown): void {
+      const match = this.match;
+      const quiz = this.quiz;
+      if (this.state.phase !== 'playing' || !match || match.ended || !quiz) {
+        return this.reject(client, MSG.openChest, 'not-playing');
+      }
+      const chestId = sanitizeChestId(payload);
+      if (!chestId) return this.reject(client, MSG.openChest, 'chest-unavailable');
+      this.guarded(() => {
+        const result = openChest(match, client.sessionId, chestId);
+        if (!result.ok) return this.reject(client, MSG.openChest, result.reason);
+        const { questionIndex, seconds, deadlineMs } = result.question;
+        const question = quiz.questions[questionIndex]!;
+        const message: QuestionMessage = {
+          chestId,
+          text: question.text,
+          choices: [question.choices[0], question.choices[1], question.choices[2], question.choices[3]],
+          seconds,
+          deadline: Math.round(deadlineMs)
+        };
+        client.send(MSG.question, message);
+        this.syncState();
+      });
+    }
+
+    /** `answer`: only the first valid answer to the open question counts; anything else is ignored. */
+    private handleAnswer(client: Client, payload: unknown): void {
+      const match = this.match;
+      if (this.state.phase !== 'playing' || !match || match.ended) return;
+      const answer = sanitizeAnswer(payload);
+      if (!answer) return;
+      this.guarded(() => {
+        if (!answerChest(match, client.sessionId, answer.chestId, answer.choiceIndex)) return;
+        this.sendChestResults(takeChestResults(match));
+        this.syncState();
+      });
+    }
+
+    /**
+     * Private `chestResult` to each answering player. Sent after the next
+     * state patch, so the loot is already in the client's state when the
+     * message arrives. A send to a dropped client must not end the match.
+     */
+    private sendChestResults(results: readonly ChestResolution[]): void {
+      for (const result of results) {
+        const message: ChestResultMessage = {
+          chestId: result.chestId,
+          outcome: result.outcome,
+          correctIndex: result.correctIndex as ChestResultMessage['correctIndex']
+        };
+        if (result.loot) message.loot = { ...result.loot };
+        try {
+          this.clients.get(result.playerId)?.send(MSG.chestResult, message, { afterNextPatch: true });
+        } catch {
+          // The player left meanwhile; the state already shows the chest as opened.
+        }
+      }
+    }
+
     private startMatch(): void {
-      this.match = createMatch({ arena: map, balance, playerIds: this.joinOrder, seed: this.roomId });
+      const chestPositions =
+        map.chestPositions ??
+        scatterChestPositions(map, { count: balance.chestCount, minSpacing: balance.chestMinSpacing, seed: this.roomId });
+      this.match = createMatch({
+        arena: map,
+        balance,
+        playerIds: this.joinOrder,
+        seed: this.roomId,
+        seedSalt,
+        questions: this.quiz?.questions ?? [],
+        chestPositions
+      });
+      for (const sim of this.match.chests.values()) {
+        const chest = new Chest();
+        chest.id = sim.id;
+        chest.x = toUint16(sim.x);
+        chest.y = toUint16(sim.y);
+        chest.state = CHEST_STATE_CODE[sim.state];
+        this.state.chests.set(sim.id, chest);
+      }
       this.setPhase('playing');
       this.syncState();
       // Colyseus' fixed-timestep accumulator: every step advances the
@@ -309,7 +444,8 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       const match = this.match;
       if (!match || this.state.phase !== 'playing') return;
       this.guarded(() => {
-        step(match, dtSeconds);
+        const events = step(match, dtSeconds);
+        this.sendChestResults(events.chestResults);
         this.syncState();
         if (match.ended) this.endMatch();
       });
@@ -372,6 +508,7 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
         player.ammo = Math.max(0, Math.min(255, sim.ammo));
         player.boostUntil = toUint32(sim.boostUntilMs);
         player.alive = sim.alive;
+        player.answering = sim.answering !== undefined;
         player.kills = Math.min(255, sim.kills);
         player.placement = sim.placement;
       }
@@ -390,6 +527,13 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
         }
         projectile.x = toUint16(sim.x);
         projectile.y = toUint16(sim.y);
+      }
+
+      // Static after the start; only `state` changes (and is only written then).
+      for (const sim of match.chests.values()) {
+        const chest = state.chests.get(sim.id);
+        const code = CHEST_STATE_CODE[sim.state];
+        if (chest && chest.state !== code) chest.state = code;
       }
 
       const zone = state.zone;
