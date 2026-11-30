@@ -20,7 +20,14 @@ const CLIENT_ORIGIN = 'http://client.test';
 
 const platform: PlatformServices = {
   auth: { verifyToken: async () => null },
-  quizzes: { getForPlay: async () => null },
+  // The battle royale refuses to create a room without a playable quiz.
+  quizzes: {
+    getForPlay: async (quizId) => ({
+      id: quizId,
+      title: 'Stub quiz',
+      questions: [{ text: 'Q?', choices: ['a', 'b', 'c', 'd'], correctIndex: 0, seconds: 10 }]
+    })
+  },
   matches: {
     persist: async () => {
       throw new Error('not used');

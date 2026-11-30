@@ -20,6 +20,8 @@ export const BATTLE_ROYALE_HTTP_PREFIX = '/games/battle-royale';
 /** Message type names, so both sides agree on the strings. */
 export const BR_MESSAGE = {
   // client -> server
+  /** Host only, in the lobby, with at least the minimum players. No payload. */
+  start: 'start',
   move: 'move',
   attack: 'attack',
   useItem: 'useItem',
@@ -45,6 +47,18 @@ export interface BrJoinOptions {
 export interface BrCreateOptions extends BrJoinOptions {
   quizId: string;
 }
+
+/**
+ * Messages a `create`/`joinById` can be rejected with (the Colyseus
+ * `ServerError.message` the SDK rejects with), so the client can map them to UI copy.
+ */
+export const BR_JOIN_ERROR = {
+  displayNameRequired: 'A display name is required.',
+  quizRequired: 'A quiz is required.',
+  quizNotFound: 'The selected quiz could not be loaded.',
+  roomFull: 'Room is full.',
+  notInLobby: 'The match has already started.'
+} as const;
 
 /** `GET /games/battle-royale/rooms/:code` response. */
 export interface BrRoomLookupResponse {
@@ -115,7 +129,11 @@ export type RejectReason =
   | 'chest-unavailable'
   | 'already-answering'
   | 'not-alive'
-  | 'not-playing';
+  | 'not-playing'
+  // `start` rejections
+  | 'not-host'
+  | 'not-lobby'
+  | 'not-enough-players';
 
 export interface RejectedMessage {
   /** The message type that was rejected. */
@@ -126,7 +144,7 @@ export interface RejectedMessage {
 // --- Results ---
 
 export interface BrPlayerResultStats {
-  /** 1 = winner. */
+  /** 1 = winner or shared first place in a draw; same-tick knock-outs share a placement. */
   placement: number;
   kills: number;
   survivalMs: number;

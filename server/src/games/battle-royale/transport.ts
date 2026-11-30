@@ -11,7 +11,7 @@ import type {
   BrRoomLookupResponse
 } from '@eduquest/shared/games/battle-royale/messages';
 import type { GameContext } from '../../platform/games.js';
-import { BATTLE_ROYALE_GAME_ID, createBattleRoyaleRoom, getSessionStatus } from './room.js';
+import { BATTLE_ROYALE_GAME_ID, createBattleRoyaleRoom, getSessionStatus, type BattleRoyaleRoomDeps } from './room.js';
 
 // Declared here rather than imported as values so the server never loads a
 // `.ts` file from the shared package at runtime; `typeof` keeps them in sync
@@ -52,7 +52,11 @@ export interface BattleRoyaleTransport {
  * async `beforeUpgrade` were added here — then set `destroyUpgrade: false` on
  * the Jumper server.
  */
-export function attachBattleRoyaleTransport(ctx: GameContext): BattleRoyaleTransport {
+export function attachBattleRoyaleTransport(
+  ctx: GameContext,
+  /** Balance/map/step overrides for tests and scripts; production passes none. */
+  overrides: Pick<BattleRoyaleRoomDeps, 'balance' | 'arena' | 'step'> = {}
+): BattleRoyaleTransport {
   const transport = new WebSocketTransport({ noServer: true });
   const colyseus = new ColyseusServer({
     transport,
@@ -69,7 +73,7 @@ export function attachBattleRoyaleTransport(ctx: GameContext): BattleRoyaleTrans
     Vary: 'Origin'
   });
 
-  colyseus.define(BR_ROOM_NAME, createBattleRoyaleRoom({ rooms: ctx.rooms }));
+  colyseus.define(BR_ROOM_NAME, createBattleRoyaleRoom({ rooms: ctx.rooms, platform: ctx.platform, ...overrides }));
 
   const ready = (async () => {
     setTransport(transport);
