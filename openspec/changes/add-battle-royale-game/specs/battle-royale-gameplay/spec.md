@@ -70,6 +70,10 @@ The match SHALL end when one player (or no player) remains alive, and the system
 - **WHEN** exactly one living player remains
 - **THEN** the match ends, that player is placed first, and results are persisted and shown to all players
 
+#### Scenario: Simultaneous final knock-out
+- **WHEN** every player still in the match is knocked out on the same tick
+- **THEN** the match ends as a draw with no winner, all of those players share first place, and players knocked out together earlier share the placement of the players left before that tick
+
 ### Requirement: Disconnection handling
 A player who disconnects during a match SHALL be treated as eliminated after a short grace period unless they reconnect.
 

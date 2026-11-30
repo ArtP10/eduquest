@@ -4,7 +4,8 @@
 - [x] 1.2 Install `@colyseus/core`, `@colyseus/ws-transport`, `@colyseus/schema` (server) and `@colyseus/sdk` (client; replaces `colyseus.js`, incompatible with the 0.18 server); pin versions compatible with the repo's Node/TypeScript
 - [x] 1.3 Register a stub `battle-royale` game whose `attach` starts Colyseus on `ctx.httpServer`; verify Socket.IO `/jumper` and Colyseus both connect on the same port and CORS works
 - [x] 1.4 Create an empty Colyseus room, register `{gameId, sessionRef}` in the directory, join it from a stub client via room code
-- [ ] 1.5 Load test: 30 simulated clients at 20 Hz with moving entities and projectiles; measure CPU and per-client bandwidth, and decide whether `StateView`/area-of-interest filtering is needed
+- [x] 1.5 Load test: 30 simulated clients at 20 Hz with moving entities and projectiles; measure CPU and per-client bandwidth, and decide whether `StateView`/area-of-interest filtering is needed
+  - Result (`server/scripts/br-load-test.ts`, real room, default 24,000 px map, 30 clients moving and throwing, server in a forked process): ~5.7 KB/s received per client with default ammo, ~11.8 KB/s with ~42 mudballs always in flight (`--ammo 200`); server ~8-10% of one core, RSS ~117 MB. `StateView`/area-of-interest is not needed for the demo. If bandwidth matters later, the first lever is to stop syncing mudball x/y every tick (clients extrapolate from spawn + velocity).
 
 ## 2. Shared types
 
@@ -12,16 +13,16 @@
 
 ## 3. Server simulation
 
-- [ ] 3.1 Define schema state (`Player`, `Chest`, zone) and `BattleRoyaleRoom` lifecycle (`lobby` → `playing` → `ended`), host start, min 2 / max 30 players, reject late joins and joins to a full room; at least 30 spawn points
-- [ ] 3.2 `onAuth` with `ctx.platform.auth.verifyToken` (token optional; guests allowed with display name)
-- [ ] 3.3 Pure `sim/` modules with unit tests: movement + collisions, mudball projectiles (flight, range, obstacle block, hit), ammo and cooldowns, 5-hits-to-knock-out health, zone shrink + damage, win condition
-- [ ] 3.3b `balance.ts` with all tunable constants (health, damage, ammo, boost, speeds, zone, loot weights, `MAP_CROSSING_SECONDS`) and map size derived from `BASE_SPEED × MAP_CROSSING_SECONDS`
-- [ ] 3.4 Wire fixed-tick loop and input handling; ignore any client-provided state
-- [ ] 3.5 Disconnect grace period and elimination
+- [x] 3.1 Define schema state (`Player`, `Chest`, zone) and `BattleRoyaleRoom` lifecycle (`lobby` → `playing` → `ended`), host start, min 2 / max 30 players, reject late joins and joins to a full room; at least 30 spawn points
+- [x] 3.2 `onAuth` with `ctx.platform.auth.verifyToken` (token optional; guests allowed with display name)
+- [x] 3.3 Pure `sim/` modules with unit tests: movement + collisions, mudball projectiles (flight, range, obstacle block, hit), ammo and cooldowns, 5-hits-to-knock-out health, zone shrink + damage, win condition
+- [x] 3.3b `balance.ts` with all tunable constants (health, damage, ammo, boost, speeds, zone, loot weights, `MAP_CROSSING_SECONDS`) and map size derived from `BASE_SPEED × MAP_CROSSING_SECONDS`
+- [x] 3.4 Wire fixed-tick loop and input handling; ignore any client-provided state
+- [x] 3.5 Disconnect grace period and elimination
 
 ## 4. Chests and loot
 
-- [ ] 4.1 Arena definition: hand-authored spawn points and obstacles; seeded procedural chest scatter with minimum spacing and no placement in obstacles
+- [x] 4.1 Arena definition: hand-authored spawn points and obstacles; seeded procedural chest scatter with minimum spacing and no placement in obstacles
 - [ ] 4.2 Load quiz via `ctx.platform.quizzes.getForPlay`; per-player shuffled question queue with reshuffle on exhaustion
 - [ ] 4.3 Chest flow: `openChest` validation, lock, private `question` message (no correct index), answer/timeout resolution, chest consumed, per-player answer log
 - [ ] 4.4 Answering state: no move/attack, still damageable, discard on elimination/disconnect

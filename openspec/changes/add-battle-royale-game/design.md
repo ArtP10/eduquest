@@ -40,7 +40,7 @@ Players, host, lobby status live in the Colyseus room state (single source of tr
 Auth: `onAuth` calls `ctx.platform.auth.verifyToken` when a token is present; guests are allowed with a display name (parity with Jumper). Quiz: loaded once at room creation through `ctx.platform.quizzes.getForPlay`; correct answers never go to clients.
 
 ### 3. Simulation model
-- Fixed tick 20 Hz (`setSimulationInterval`), patch rate 20 Hz for the demo (tune later). Clients send **inputs** (`move` direction vector, `attack`, `useItem`, `openChest`, `answer`), never state.
+- Fixed tick 20 Hz (Colyseus 0.18 `setFixedTimestep`: fixed dt with catch-up, at most 5 steps per frame), patch rate 20 Hz for the demo (tune later). Clients send **inputs** (`move` direction vector, `attack`, `useItem`, `openChest`, `answer`), never state.
 - Top-down 2D, circle colliders vs. axis-aligned obstacles; speed constant × booster multiplier.
 - Combat: mudballs are server-simulated **projectiles** (small, short-lived schema entities, capped per player), not hitscan: kids can see and dodge them and it is the classic feel of the reference (Super Animal Royale-style top-down). Cooldowns server-side. With 30 players the live-projectile count stays bounded (cooldown 0.5 s × ~0.75 s flight ≈ 2 per player, ≈ 60 total), which is fine for Colyseus schema sync. To keep bandwidth in check at 30 players, use Colyseus state filtering (`StateView`) or an area-of-interest so each client only receives entities near it, and verify bandwidth in the spike (task 1.5); a 20 Hz patch of full state for 30 players plus projectiles is the first thing to measure.
 - Zone: 3–4 shrink stages by time; damage per interval outside the circle.
@@ -107,6 +107,8 @@ Decisions for the battle royale:
 - **Answer-while-vulnerable** is a gameplay bet that may feel punishing; it is a data constant (can be disabled) and should be playtested.
 - **Match-history migration** touches shared tables; it is additive with defaults and must keep Jumper history intact (test with existing rows).
 - **Guests in BR**: parity with Jumper; guests have no history, same as today.
+- **Win by default while disconnected** (known, not fixed): if the last opponent leaves while the only other player is disconnected (in the reconnection grace period), that player wins the match without being connected.
+- **No idle expiry or creation rate limit** (known, not fixed): lobbies and ended rooms with connected but idle clients never expire, and room creation is not rate-limited; this is a platform-level concern to address there.
 
 ## Migration Plan
 
