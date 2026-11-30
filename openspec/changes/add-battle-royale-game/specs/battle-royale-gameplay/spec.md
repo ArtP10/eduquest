@@ -70,9 +70,13 @@ The match SHALL end when one player (or no player) remains alive, and the system
 - **WHEN** exactly one living player remains
 - **THEN** the match ends, that player is placed first, and results are persisted and shown to all players
 
+#### Scenario: Simultaneous knock-outs share the best placement
+- **WHEN** several players are knocked out on the same tick and at least one player is still in the match after it
+- **THEN** they all share the best placement of the tie group, which is the number of players still in the match after that tick plus one (for example, out of 3 players with 2 knocked out together, the survivor is first and both are second; out of 4 with 2 knocked out together, both are third)
+
 #### Scenario: Simultaneous final knock-out
 - **WHEN** every player still in the match is knocked out on the same tick
-- **THEN** the match ends as a draw with no winner, all of those players share first place, and players knocked out together earlier share the placement of the players left before that tick
+- **THEN** the match ends as a draw with no winner and all of those players share first place
 
 ### Requirement: Disconnection handling
 A player who disconnects during a match SHALL be treated as eliminated after a short grace period unless they reconnect.

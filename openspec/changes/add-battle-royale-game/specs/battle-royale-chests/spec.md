@@ -41,8 +41,16 @@ The server SHALL validate the answer. A correct answer within the time limit SHA
 - **WHEN** the player submits more than one answer for the same chest question
 - **THEN** only the first is evaluated
 
+#### Scenario: Feedback after resolution
+- **WHEN** a chest question resolves (correct, wrong, timeout or discarded)
+- **THEN** the server tells only that player the outcome, any loot received and the correct choice, and the correct choice is never sent to any client before the question resolves
+
 ### Requirement: Answering has a risk
 While a player has an open chest question they SHALL be unable to move or attack and SHALL remain vulnerable to damage; an eliminated player's open question SHALL be discarded with no loot.
+
+#### Scenario: No moving or attacking while answering
+- **WHEN** a player with an open question sends movement or attack input
+- **THEN** the server ignores it until the question resolves
 
 #### Scenario: Attacked while answering
 - **WHEN** another player damages a player who has an open question

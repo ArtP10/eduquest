@@ -23,10 +23,10 @@
 ## 4. Chests and loot
 
 - [x] 4.1 Arena definition: hand-authored spawn points and obstacles; seeded procedural chest scatter with minimum spacing and no placement in obstacles
-- [ ] 4.2 Load quiz via `ctx.platform.quizzes.getForPlay`; per-player shuffled question queue with reshuffle on exhaustion
-- [ ] 4.3 Chest flow: `openChest` validation, lock, private `question` message (no correct index), answer/timeout resolution, chest consumed, per-player answer log
-- [ ] 4.4 Answering state: no move/attack, still damageable, discard on elimination/disconnect
-- [ ] 4.5 Data-driven loot table (ammo, health, speed) with seeded weighted roll; apply effects (capped ammo, capped heal, non-stacking boost); unit tests
+- [x] 4.2 Load quiz via `ctx.platform.quizzes.getForPlay`; per-player shuffled question queue with reshuffle on exhaustion
+- [x] 4.3 Chest flow: `openChest` validation, lock, private `question` message (no correct index), answer/timeout resolution, chest consumed, per-player answer log
+- [x] 4.4 Answering state: no move/attack, still damageable, discard on elimination/disconnect
+- [x] 4.5 Data-driven loot table (ammo, health, speed) with seeded weighted roll; apply effects (capped ammo, capped heal, non-stacking boost); unit tests
 
 ## 5. Results and match history
 
@@ -40,6 +40,7 @@
 - [ ] 6.2 Room create/join flow via `GET /rooms/:code` and the BR room resolver; waiting room using the shared presentational component
 - [ ] 6.3 Phaser scene: render arena, players, chests, zone; input handling; interpolation of remote entities
 - [ ] 6.4 Chest question UI with pixel-ui components and countdown; feedback for no-loot vs loot; HUD with five hearts, mudball count and boost timer; child-friendly "knocked out" copy
+  - Note: close the question UI whenever `state.players[me].answering` turns false (a `chestResult` sent while the player was dropped is lost; see design.md §4)
 - [ ] 6.5 Match end screen with placements and quiz performance
 - [ ] 6.6 `assets.ts` manifest with graphics-generated placeholders for every in-canvas asset (player, mudball, chest, tiles, obstacles, zone overlay); Phaser configured with `pixelArt: true` and integer scaling
 - [ ] 6.7 Add `heart`, `mudball`, `speed` and `chest` icons to `PixelIcon` on the existing grid (no emoji)
