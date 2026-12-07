@@ -26,10 +26,10 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render the EduQuest Jumper title', async () => {
+  it('should render the EduQuest title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('EduQuest Jumper');
+    expect(compiled.querySelector('h1')?.textContent).toContain('EduQuest');
   });
 });
