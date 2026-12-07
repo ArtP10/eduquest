@@ -70,7 +70,8 @@ const ring = (radius: number) =>
   }));
 const arena: Arena = {
   size: 1000,
-  obstacles: [],
+  // In a corner, away from the spawn ring and every mudball path between spawns.
+  obstacles: [{ kind: 'rock', x: 10, y: 20, w: 100, h: 80 }],
   spawnPoints: ring(150),
   // One chest 40 px outside every spawn point.
   chestPositions: ring(190)
@@ -230,6 +231,17 @@ describe('battle royale room: creation and lobby', () => {
     expect(getSessionStatus(host.roomId)).toBe('lobby');
     expect(host.state).toMatchObject({ phase: 'lobby', hostId: host.sessionId, quizId: quiz.id, quizTitle: 'Planets', playerCount: 1 });
     expect(me(host)).toMatchObject({ name: 'Ana', health: balance.maxHealth, ammo: balance.startAmmo, alive: true });
+    // Static map data the client needs to draw the lobby's arena and invite others.
+    expect(host.state.inviteLink).toBe(entry.inviteLink);
+    expect(host.state.obstacles.length).toBe(1);
+    expect(host.state).toMatchObject({
+      playerRadius: balance.playerRadius,
+      mudballRadius: balance.mudballRadius,
+      chestRange: balance.chestInteractionRange,
+      maxHealth: balance.maxHealth,
+      maxAmmo: balance.maxAmmo
+    });
+    expect(host.state.obstacles[0]).toMatchObject({ kind: 'rock', x: 10, y: 20, w: 100, h: 80 });
 
     await host.leave();
     await waitFor(() => rooms.get(entry.code) === undefined);

@@ -36,15 +36,22 @@
 
 ## 6. Client
 
-- [ ] 6.1 Register `battle-royale` in the client registry (`minPlayers: 2`, `maxPlayers: 30`) with lazy route `games/battle-royale`
-- [ ] 6.2 Room create/join flow via `GET /rooms/:code` and the BR room resolver; waiting room using the shared presentational component
+- [x] 6.1 Register `battle-royale` in the client registry (`minPlayers: 2`, `maxPlayers: 30`) with lazy route `games/battle-royale`
+- [x] 6.2 Room create/join flow via `GET /rooms/:code` and the BR room resolver; waiting room using the shared presentational component
+  - `BattleRoyaleClient` (`GameRoomClient` on `@colyseus/sdk`) writes code, invite link, host, lobby players and status into `RoomSession`; the platform lobby got a registry-driven game picker (default Jumper) and takes the Start minimum from the registry. Logic is unit-tested with a fake Colyseus room; the real browser connection is in the manual checklist.
 - [ ] 6.3 Phaser scene: render arena, players, chests, zone; input handling; interpolation of remote entities
+  - Implemented (`match/br-scene.ts`); needs a manual browser check. Server now syncs the static obstacles, the invite link and the balance values the client draws with (`playerRadius`, `mudballRadius`, `chestRange`, `maxHealth`, `maxAmmo`); `shared/games/battle-royale/state.ts` is the client's typed view of the state, checked against the schema at server compile time.
+  - Minimap added (`match/br-minimap.ts`, math in `match/minimap-math.ts`, switches in `match/minimap-config.ts`): bottom-right 200 px panel, zone/next-zone circles, danger tint, camera rectangle, local marker, other players behind the testing flag `MINIMAP_SHOW_OTHER_PLAYERS` (remove or gate before release), `M` toggles it, hidden while a question is open. Server testing knob `BR_MAP_CROSSING_SECONDS` (clamped 25..600) shrinks the map. Needs a manual browser check (remote players were not seen at first only because spawns are at least ~2,200 px apart, typically several thousand, vs a 960x600 view).
 - [ ] 6.4 Chest question UI with pixel-ui components and countdown; feedback for no-loot vs loot; HUD with five hearts, mudball count and boost timer; child-friendly "knocked out" copy
+  - Implemented; question open/close logic and HUD mapping are unit-tested, the rendering needs a manual browser check. Choices use `PixelButton` (`PixelChoiceRow` is the editor's text-input row).
   - Note: close the question UI whenever `state.players[me].answering` turns false (a `chestResult` sent while the player was dropped is lost; see design.md §4)
 - [ ] 6.5 Match end screen with placements and quiz performance
+  - Implemented; needs a manual browser check. Quiz performance is the local player's own count (questions received / correct results); per-player served/correct stays server-side until phase 5.
 - [ ] 6.6 `assets.ts` manifest with graphics-generated placeholders for every in-canvas asset (player, mudball, chest, tiles, obstacles, zone overlay); Phaser configured with `pixelArt: true` and integer scaling
-- [ ] 6.7 Add `heart`, `mudball`, `speed` and `chest` icons to `PixelIcon` on the existing grid (no emoji)
+  - Implemented (pixel grids x4, zone overlay drawn by the scene); needs a manual browser check.
+- [x] 6.7 Add `heart`, `mudball`, `speed` and `chest` icons to `PixelIcon` on the existing grid (no emoji)
 - [ ] 6.8 Per-player tint/hat-color variation plus name tags so 30 players are distinguishable
+  - Implemented; 30 distinct, client-independent tints are unit-tested, the rendering needs a manual browser check.
 - [ ] 6.9 Map art from Kenney Top-down Shooter (tiles only, no characters/weapons): copy the used tiles into `client/public/games/battle-royale/`, build a packed atlas, render ground as a `TileSprite` and obstacles as seeded sprites; use crate art for chests; add `License.txt` + credit in `client/public/ATTRIBUTION.md`; do not commit the zips
 - [ ] 6.9b (optional, after playtest) Pixelation/UCAB-palette pass over the map tiles if the vector look clashes with the pixel HUD
 - [ ] 6.10 Audio: reuse `success-sound`/`error-sound`/songs; add throw, hit, chest-open, boost and zone-warning cues via `AudioService`

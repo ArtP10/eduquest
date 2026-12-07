@@ -10,6 +10,23 @@
         <input [ngModel]="displayName()" (ngModelChange)="displayName.set($event)" maxlength="20" placeholder="Tu nombre" />
       </label>
 
+      @if (games.length > 1) {
+        <div class="game-picker" role="group" aria-label="Juego">
+          <span class="picker-label">Juego</span>
+          <div class="picker-options">
+            @for (game of games; track game.id) {
+              <app-pixel-button
+                size="compact"
+                [variant]="selectedGameId() === game.id ? 'primary' : 'secondary'"
+                (click)="selectedGameId.set(game.id)"
+              >
+                {{ game.name }}
+              </app-pixel-button>
+            }
+          </div>
+        </div>
+      }
+
       <button class="pixel-button" (click)="createRoom()" [disabled]="!displayName().trim()">
         Crear sala
       </button>
@@ -47,9 +64,12 @@
       </ul>
 
       @if (session.isHost()) {
-        <button class="pixel-button" (click)="startMatch()" [disabled]="busy() || session.lobbyPlayers().length < 1">
+        <button class="pixel-button" (click)="startMatch()" [disabled]="busy() || session.lobbyPlayers().length < minPlayers()">
           Iniciar partida
         </button>
+        @if (minPlayers() > 1 && session.lobbyPlayers().length < minPlayers()) {
+          <p class="waiting">Se necesitan al menos {{ minPlayers() }} jugadores para empezar.</p>
+        }
       } @else {
         <p class="waiting">Esperando a que el anfitrión inicie&hellip;</p>
       }

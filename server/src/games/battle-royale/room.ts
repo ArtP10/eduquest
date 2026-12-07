@@ -12,7 +12,7 @@ import type { Quiz } from '@eduquest/shared/platform/quiz';
 import type { GameRoomStatus } from '../../platform/games.js';
 import type { RoomDirectory } from '../../platform/rooms.js';
 import type { PlatformServices } from '../../platform/services.js';
-import { BALANCE, type Balance } from './balance.js';
+import { BALANCE, balanceForPlayers, type Balance } from './balance.js';
 import { createArena, scatterChestPositions, type Arena } from './map/arena.js';
 import type { ChestState } from './sim/chests.js';
 import { sanitizeAim, sanitizeAnswer, sanitizeChestId, sanitizeDisplayName, sanitizeMove } from './sim/input.js';
@@ -35,6 +35,7 @@ import {
   BattleRoyaleState,
   Chest,
   CHEST_STATE,
+  Obstacle,
   Player,
   Projectile,
   type BattleRoyalePhase,
@@ -106,8 +107,10 @@ export interface BattleRoyaleRoomDeps {
   /** Tuning override for tests and scripts; defaults to `BALANCE`. */
   balance?: Balance;
   /**
-   * Map override for tests and scripts; defaults to `createArena(balance.mapSize)`.
-   * Its `chestPositions`, if set, replace the seeded chest scatter.
+   * Map override for tests and scripts, used as is for every match. By
+   * default each match gets its own map, sized from its player count
+   * (`balanceForPlayers` + `createArena`). Its `chestPositions`, if set,
+   * replace the seeded chest scatter.
    */
   arena?: Arena;
   /** Simulation step override for tests (fault injection); defaults to `sim/match` `stepMatch`. */
@@ -150,9 +153,20 @@ function toUint32(value: number): number {
  * answering player inside their `chestResult`, after resolution.
  */
 export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, arena, step = stepMatch, seedSalt }: BattleRoyaleRoomDeps) {
-  const map = arena ?? createArena(balance.mapSize);
-  if (map.spawnPoints.length < balance.maxPlayers) {
-    throw new Error(`Arena has ${map.spawnPoints.length} spawn points for up to ${balance.maxPlayers} players`);
+  /**
+   * Map and balance of a match with `playerCount` players. Without an arena
+   * override the map is sized from the player count; `balance.mapSize` (which
+   * `BR_MAP_CROSSING_SECONDS` sets) is the cap, for a full lobby.
+   */
+  const matchSetup = (playerCount: number): { map: Arena; matchBalance: Balance } => {
+    if (arena) return { map: arena, matchBalance: balance };
+    const matchBalance = balanceForPlayers(balance, playerCount);
+    return { map: createArena(matchBalance.mapSize, playerCount), matchBalance };
+  };
+  // The lobby shows the full-lobby map until the match starts and resizes it.
+  const lobbySetup = matchSetup(balance.maxPlayers);
+  if (lobbySetup.map.spawnPoints.length < balance.maxPlayers) {
+    throw new Error(`Arena has ${lobbySetup.map.spawnPoints.length} spawn points for up to ${balance.maxPlayers} players`);
   }
   const tickMs = 1000 / balance.tickRate;
 
@@ -198,9 +212,10 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       await this.setPrivate(true);
 
       this.code = rooms.generateCode();
+      const inviteLink = rooms.buildInviteLink(this.code);
       rooms.register({
         code: this.code,
-        inviteLink: rooms.buildInviteLink(this.code),
+        inviteLink,
         gameId: BATTLE_ROYALE_GAME_ID,
         sessionRef: this.roomId,
         quizId: quiz.id
@@ -208,11 +223,17 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       sessions.set(this.roomId, { code: this.code, status: 'lobby' });
 
       this.state.code = this.code;
+      this.state.inviteLink = inviteLink;
       this.state.quizId = quiz.id;
       this.state.quizTitle = quiz.title;
-      this.state.mapSize = toUint16(map.size);
       this.state.minPlayers = balance.minPlayers;
       this.state.maxPlayers = balance.maxPlayers;
+      this.state.playerRadius = balance.playerRadius;
+      this.state.mudballRadius = balance.mudballRadius;
+      this.state.chestRange = toUint16(balance.chestInteractionRange);
+      this.state.maxHealth = balance.maxHealth;
+      this.state.maxAmmo = balance.maxAmmo;
+      this.syncMap(lobbySetup.map);
 
       this.onMessage(MSG.start, (client) => this.handleStart(client));
       // Inputs only: every other field a client puts in these payloads
@@ -407,13 +428,34 @@ export function createBattleRoyaleRoom({ rooms, platform, balance = BALANCE, are
       }
     }
 
+    /**
+     * The map is static during a match: synced once (at creation, and again at
+     * match start when the player count resizes it) so clients can draw what
+     * blocks them.
+     */
+    private syncMap(map: Arena): void {
+      this.state.mapSize = toUint16(map.size);
+      this.state.obstacles.clear();
+      for (const box of map.obstacles) {
+        const obstacle = new Obstacle();
+        obstacle.x = toUint16(box.x);
+        obstacle.y = toUint16(box.y);
+        obstacle.w = toUint16(box.w);
+        obstacle.h = toUint16(box.h);
+        obstacle.kind = box.kind;
+        this.state.obstacles.push(obstacle);
+      }
+    }
+
     private startMatch(): void {
+      const { map, matchBalance } = matchSetup(this.joinOrder.length);
+      this.syncMap(map);
       const chestPositions =
         map.chestPositions ??
-        scatterChestPositions(map, { count: balance.chestCount, minSpacing: balance.chestMinSpacing, seed: this.roomId });
+        scatterChestPositions(map, { count: matchBalance.chestCount, minSpacing: matchBalance.chestMinSpacing, seed: this.roomId });
       this.match = createMatch({
         arena: map,
-        balance,
+        balance: matchBalance,
         playerIds: this.joinOrder,
         seed: this.roomId,
         seedSalt,

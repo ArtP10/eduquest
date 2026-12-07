@@ -1,0 +1,55 @@
+<div class="match">
+  <app-br-hud [hud]="client.hud()" />
+
+  <div class="canvas-wrap pixel-panel">
+    <app-br-board (nearestChest)="nearestChest.set($event)" (spectating)="spectating.set($event)" />
+
+    @if (client.phase() === 'playing' && !knockedOut()) {
+      <p class="controls-hint">WASD/flechas mover &middot; clic lanzar barro &middot; E abrir cofre &middot; M minimapa</p>
+    }
+
+    @if (nearestChest() && !client.question() && client.phase() === 'playing') {
+      <p class="chest-hint">Pulsá <kbd>E</kbd> para abrir el cofre</p>
+    }
+
+    @if (client.notice(); as notice) {
+      <p class="notice">{{ notice }}</p>
+    }
+
+    @if (client.question() || client.feedback()) {
+      <div class="overlay" [class.dim]="!!client.question()">
+        <app-br-question-panel
+          [question]="client.question()"
+          [feedback]="client.feedback()"
+          [secondsLeft]="secondsLeft()"
+          [heartHp]="heartHp()"
+          (choose)="client.answer($event)"
+        />
+      </div>
+    }
+
+    @if (knockedOut()) {
+      <div class="overlay corner">
+        <app-br-results
+          mode="knocked-out"
+          [standings]="client.standings()"
+          [spectating]="spectating()"
+          (leave)="leave()"
+        />
+      </div>
+    }
+
+    @if (client.phase() === 'ended') {
+      <div class="overlay dim">
+        <app-br-results
+          mode="ended"
+          [standings]="client.standings()"
+          [quizTitle]="client.quizTitle()"
+          [questionsServed]="client.questionsServed()"
+          [questionsCorrect]="client.questionsCorrect()"
+          (leave)="leave()"
+        />
+      </div>
+    }
+  </div>
+</div>

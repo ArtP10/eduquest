@@ -3,9 +3,10 @@ import { circleIntersectsAabb, type Aabb, type Vec2 } from '../sim/geometry.js';
 import { createRng } from '../sim/rng.js';
 
 /**
- * The one hand-built demo map (design.md §3, "Map scale"). Spawn points and
- * obstacles are authored as fractions of the map side, so changing
- * `MAP_CROSSING_SECONDS` rescales the layout with no other change. Obstacle
+ * The one hand-built demo map (design.md §3, "Map scale"). Obstacles are
+ * authored as fractions of the map side, so the map size (which depends on
+ * the number of players) rescales the layout with no other change. Spawn
+ * points are generated for the actual player count. Obstacle
  * sizes are absolute (a tree stays a tree). Chests are too many to hand-place
  * at this scale, so their positions are scattered from a seed.
  */
@@ -37,8 +38,8 @@ export const OBSTACLE_SIZE: Record<ObstacleKind, { w: number; h: number }> = {
 
 /**
  * Obstacle centers as [x, y] fractions of the map side. Laid out on rings
- * that avoid the spawn rings (0.18 and 0.38 from the center): a rock cluster
- * in the middle, a ring at 0.28, an outer ring at 0.46, corners and edges.
+ * around the center: a rock cluster in the middle, a ring at 0.28, an outer
+ * ring at 0.46, corners and edges.
  */
 const OBSTACLE_LAYOUT: ReadonlyArray<readonly [number, number, ObstacleKind]> = [
   // Center cluster
@@ -79,28 +80,53 @@ const OBSTACLE_LAYOUT: ReadonlyArray<readonly [number, number, ObstacleKind]> = 
   [0.96, 0.5, 'bush']
 ];
 
-/** Spawn rings: [count, radius as a fraction of the map side, angle offset in degrees]. */
-const SPAWN_RINGS: ReadonlyArray<readonly [number, number, number]> = [
-  [20, 0.38, 0],
-  [12, 0.18, 15]
-];
+/** Free space kept around a spawn point: obstacles within it are dropped. */
+const SPAWN_CLEARANCE = 100;
 
-export function createArena(mapSize: number = BALANCE.mapSize): Arena {
+/** Golden angle: successive spiral points never line up, so spacing stays even. */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+/**
+ * Spawn spread, as a fraction of the map side: the radius of the disc the
+ * spawn points fill. It grows with the player count from `SPAWN_SPREAD_MIN`
+ * (2 players, ~1,300 px apart on the smallest maps) to `SPAWN_SPREAD_MAX`
+ * (a full lobby, covering most of the map like the old two rings did).
+ */
+const SPAWN_SPREAD_MIN = 0.16;
+const SPAWN_SPREAD_MAX = 0.4;
+const SPAWN_SPREAD_MIN_PLAYERS = 2;
+
+/**
+ * `playerCount` evenly spread spawn points on a sunflower spiral around the
+ * map center: constant density, so any count is spread without picking slots
+ * out of a fixed layout. Deterministic (the match shuffles who gets which).
+ */
+export function spawnPointsFor(playerCount: number, mapSize: number, maxPlayers: number = BALANCE.maxPlayers): Vec2[] {
+  const n = Math.max(1, Math.floor(playerCount));
+  const t = Math.min(1, Math.max(0, (n - SPAWN_SPREAD_MIN_PLAYERS) / (maxPlayers - SPAWN_SPREAD_MIN_PLAYERS)));
+  const spread = (SPAWN_SPREAD_MIN + (SPAWN_SPREAD_MAX - SPAWN_SPREAD_MIN) * t) * mapSize;
+  const scale = spread / Math.sqrt(n);
   const center = mapSize / 2;
-  const spawnPoints: Vec2[] = [];
-  for (const [count, radius, offsetDeg] of SPAWN_RINGS) {
-    for (let i = 0; i < count; i++) {
-      const angle = ((offsetDeg + (360 / count) * i) * Math.PI) / 180;
-      spawnPoints.push({
-        x: Math.round(center + Math.cos(angle) * radius * mapSize),
-        y: Math.round(center + Math.sin(angle) * radius * mapSize)
-      });
-    }
+  const points: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const radius = scale * Math.sqrt(i + 0.5);
+    const angle = i * GOLDEN_ANGLE;
+    points.push({ x: Math.round(center + Math.cos(angle) * radius), y: Math.round(center + Math.sin(angle) * radius) });
   }
+  return points;
+}
+
+/**
+ * The demo map for a match of `playerCount` players on a square of side
+ * `mapSize` (see `mapSizeForPlayers`). Obstacles that would sit on a spawn
+ * point are dropped, leaving a clearing.
+ */
+export function createArena(mapSize: number = BALANCE.mapSize, playerCount: number = BALANCE.maxPlayers): Arena {
+  const spawnPoints = spawnPointsFor(playerCount, mapSize);
   const obstacles = OBSTACLE_LAYOUT.map(([fx, fy, kind]): Obstacle => {
     const { w, h } = OBSTACLE_SIZE[kind];
     return { kind, x: Math.round(fx * mapSize - w / 2), y: Math.round(fy * mapSize - h / 2), w, h };
-  });
+  }).filter((box) => !spawnPoints.some((p) => circleIntersectsAabb(p.x, p.y, SPAWN_CLEARANCE, box)));
   return { size: mapSize, spawnPoints, obstacles };
 }
 

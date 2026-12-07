@@ -9,7 +9,8 @@
     "./platform/events": "./platform/events.ts",
     "./games/jumper/events": "./games/jumper/events.ts",
     "./games/jumper/prng": "./games/jumper/prng.ts",
-    "./games/battle-royale/messages": "./games/battle-royale/messages.ts"
+    "./games/battle-royale/messages": "./games/battle-royale/messages.ts",
+    "./games/battle-royale/state": "./games/battle-royale/state.ts"
   },
   "files": [
     "platform",

@@ -1,4 +1,5 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
+import type { BR_CHEST_STATE as SharedChestState, BrSyncedState } from '@eduquest/shared/games/battle-royale/state';
 
 // Uses the decorator-free `schema()` builder on purpose: the `@type()`
 // decorators need `experimentalDecorators` + `useDefineForClassFields: false`,
@@ -76,7 +77,7 @@ export const ZoneState = schema(
 export type ZoneState = SchemaType<typeof ZoneState>;
 
 /** `BrChest.state` values (uint8 on the wire). */
-export const CHEST_STATE = { closed: 0, locked: 1, opened: 2 } as const;
+export const CHEST_STATE: typeof SharedChestState = { closed: 0, locked: 1, opened: 2 };
 export type ChestStateCode = (typeof CHEST_STATE)[keyof typeof CHEST_STATE];
 
 /**
@@ -97,12 +98,32 @@ export const Chest = schema(
 );
 export type Chest = SchemaType<typeof Chest>;
 
+/**
+ * A solid, axis-aligned obstacle of the map (top-left corner + size, px), so
+ * clients can draw what blocks movement and mudballs. Static: filled once at
+ * room creation, never patched afterwards.
+ */
+export const Obstacle = schema(
+  {
+    x: t.uint16(),
+    y: t.uint16(),
+    w: t.uint16(),
+    h: t.uint16(),
+    /** `ObstacleKind` of the arena (`bush`, `tree`, `rock`): only picks the art. */
+    kind: t.string()
+  },
+  'BrObstacle'
+);
+export type Obstacle = SchemaType<typeof Obstacle>;
+
 export type BattleRoyalePhase = 'lobby' | 'playing' | 'ended';
 
 export const BattleRoyaleState = schema(
   {
     /** Platform room code (human-facing), set on create. */
     code: t.string(),
+    /** Platform invite link for `code`, set on create (shown in the waiting room). */
+    inviteLink: t.string(),
     phase: t.string<BattleRoyalePhase>().default('lobby'),
     /** Session id of the host (the creator, or the next player if they leave the lobby). */
     hostId: t.string(),
@@ -112,6 +133,16 @@ export const BattleRoyaleState = schema(
     mapSize: t.uint16(),
     minPlayers: t.uint8(),
     maxPlayers: t.uint8(),
+    // Balance values the client needs to draw and hint (set on create, never
+    // patched), so it never hard-codes the server's tuning.
+    /** Player collider radius, px. */
+    playerRadius: t.uint8(),
+    /** Mudball collider radius, px. */
+    mudballRadius: t.uint8(),
+    /** Max distance from a chest's center at which `openChest` is accepted, px. */
+    chestRange: t.uint16(),
+    maxHealth: t.uint8(),
+    maxAmmo: t.uint8(),
     /** Connected players (lobby) / players in the match (playing, ended). */
     playerCount: t.uint8(),
     aliveCount: t.uint8(),
@@ -123,8 +154,19 @@ export const BattleRoyaleState = schema(
     projectiles: t.map(Projectile),
     /** Filled when the match starts (every chest closed). */
     chests: t.map(Chest),
+    /** The arena's static obstacles, filled once at room creation (~32 entries). */
+    obstacles: t.array(Obstacle),
     zone: t.ref(ZoneState)
   },
   'BattleRoyaleState'
 );
 export type BattleRoyaleState = SchemaType<typeof BattleRoyaleState>;
+
+/**
+ * Compile-time check that the schema still matches the client's view of it
+ * (`@eduquest/shared/games/battle-royale/state`): a renamed or retyped synced
+ * field fails the server build here instead of silently breaking the client.
+ */
+export function asSyncedStateView(state: BattleRoyaleState): BrSyncedState {
+  return state;
+}

@@ -8,6 +8,7 @@ import { AudioService } from './audio.service';
 import { RoomSession } from './room-session.service';
 import { GAME_REGISTRY, findGame } from './games';
 import { JumperSocketService } from '../games/jumper/jumper-socket.service';
+import { BattleRoyaleClient } from '../games/battle-royale/battle-royale-client';
 
 /** Lets pending promise continuations (dynamic import, injector lookup) run. */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -22,11 +23,18 @@ describe('RoomSession', () => {
     startMatch: ReturnType<typeof vi.fn>;
     leaveRoom: ReturnType<typeof vi.fn>;
   };
+  let battleRoyale: typeof jumper;
 
   beforeEach(() => {
     jumper = {
       createRoom: vi.fn().mockResolvedValue({ ok: true, roomCode: 'ABC123' }),
       joinRoom: vi.fn().mockResolvedValue({ ok: true, roomCode: 'ABC123' }),
+      startMatch: vi.fn().mockResolvedValue({ ok: true }),
+      leaveRoom: vi.fn()
+    };
+    battleRoyale = {
+      createRoom: vi.fn().mockResolvedValue({ ok: true, roomCode: 'BRX123' }),
+      joinRoom: vi.fn().mockResolvedValue({ ok: true, roomCode: 'BRX123' }),
       startMatch: vi.fn().mockResolvedValue({ ok: true }),
       leaveRoom: vi.fn()
     };
@@ -36,7 +44,8 @@ describe('RoomSession', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AudioService, useValue: { play: vi.fn(), loop: vi.fn(), stopLoop: vi.fn() } },
-        { provide: JumperSocketService, useValue: jumper }
+        { provide: JumperSocketService, useValue: jumper },
+        { provide: BattleRoyaleClient, useValue: battleRoyale }
       ]
     });
     navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true) as unknown as ReturnType<typeof vi.fn>;
@@ -46,12 +55,16 @@ describe('RoomSession', () => {
 
   afterEach(() => http.verify());
 
-  it('registers only jumper, with its lazy route and player limits', () => {
-    expect(GAME_REGISTRY.map((g) => g.id)).toEqual(['jumper']);
+  it('registers jumper (the default) and battle-royale, with their lazy routes and player limits', () => {
+    expect(GAME_REGISTRY.map((g) => g.id)).toEqual(['jumper', 'battle-royale']);
     const jumperGame = findGame('jumper')!;
     expect(jumperGame.route).toBe('/games/jumper');
     expect(jumperGame.minPlayers).toBe(1);
     expect(jumperGame.maxPlayers).toBeGreaterThanOrEqual(jumperGame.minPlayers);
+    const br = findGame('battle-royale')!;
+    expect(br.route).toBe('/games/battle-royale');
+    expect(br.minPlayers).toBe(2);
+    expect(br.maxPlayers).toBe(30);
   });
 
   it('shows "Sala no encontrada." and does not join when the code is unknown', async () => {
@@ -91,6 +104,27 @@ describe('RoomSession', () => {
     expect(result.ok).toBe(true);
     expect(jumper.createRoom).toHaveBeenCalledWith('Ana', 'quiz-1');
     expect(navigate).toHaveBeenCalledWith(['/games/jumper']);
+  });
+
+  it('creates a battle royale room through its own client, not Jumper', async () => {
+    const result = await session.createRoom('battle-royale', 'Ana', 'quiz-1');
+    await flush();
+
+    expect(result.ok).toBe(true);
+    expect(battleRoyale.createRoom).toHaveBeenCalledWith('Ana', 'quiz-1');
+    expect(jumper.createRoom).not.toHaveBeenCalled();
+    expect(session.gameId()).toBe('battle-royale');
+    expect(navigate).toHaveBeenCalledWith(['/games/battle-royale']);
+  });
+
+  it('joins a battle royale room when the code belongs to that game', async () => {
+    const result = session.joinRoom('BRX123', 'Ana');
+    http.expectOne(`${environment.apiUrl}/rooms/BRX123`).flush({ code: 'BRX123', gameId: 'battle-royale', status: 'lobby' });
+
+    expect((await result).ok).toBe(true);
+    expect(battleRoyale.joinRoom).toHaveBeenCalledWith('BRX123', 'Ana');
+    expect(jumper.joinRoom).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/games/battle-royale']);
   });
 
   it('delegates start/leave to the active game client and resets room state on leave', async () => {

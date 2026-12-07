@@ -1,0 +1,81 @@
+.match {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  width: 968px;
+  max-width: 100%;
+}
+
+.canvas-wrap {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+%chip {
+  position: absolute;
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  background: rgba(11, 27, 36, 0.85);
+  border: 1px solid var(--ucab-ink-3);
+  font-family: var(--font-data);
+  font-size: 1rem;
+  pointer-events: none;
+}
+
+.controls-hint {
+  @extend %chip;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  color: var(--ucab-paper-dim);
+}
+
+.chest-hint {
+  @extend %chip;
+  left: 50%;
+  bottom: 3rem;
+  transform: translateX(-50%);
+  color: var(--ucab-gold);
+  font-size: 1.2rem;
+
+  kbd {
+    padding: 0 0.3rem;
+    border: 2px solid var(--ucab-gold);
+    font-family: inherit;
+  }
+}
+
+.notice {
+  @extend %chip;
+  left: 50%;
+  top: 0.75rem;
+  transform: translateX(-50%);
+  color: var(--ucab-paper);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  pointer-events: none;
+  overflow-y: auto;
+
+  > * {
+    pointer-events: auto;
+  }
+
+  &.dim {
+    background: rgba(11, 27, 36, 0.6);
+    pointer-events: auto;
+  }
+
+  // Knocked out: a card in the corner, so the match stays visible.
+  &.corner {
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+}

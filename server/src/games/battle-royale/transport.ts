@@ -88,6 +88,13 @@ export function attachBattleRoyaleTransport(
     if (path === undefined) return false;
 
     if (path.startsWith('/matchmake/')) {
+      // The matchmaker only adds CORS headers to some of its responses (the
+      // preflight), not to the real POST. Browsers reject the POST without them
+      // (Node clients do not enforce CORS, so tests alone would not catch it).
+      // `writeHead` calls made later by the middleware keep these headers.
+      res.setHeader('Access-Control-Allow-Origin', ctx.clientOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
       // The middleware expects a prefix-less url.
       const originalUrl = req.url;
       req.url = path;

@@ -128,6 +128,28 @@ describe('battle royale + Jumper on one HTTP server', () => {
     expect(res.headers.get('access-control-allow-credentials')).toBe('true');
   });
 
+  // Regression: browsers enforce CORS on the real POST, not just the preflight
+  // (Node clients do not), and the matchmaker only added headers to the latter.
+  it('adds CORS headers to the real matchmaking POST, on success and on errors', async () => {
+    const post = (body: unknown) =>
+      fetch(`${baseUrl}${BR_HTTP_PREFIX}/matchmake/create/${BR_ROOM_NAME}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: CLIENT_ORIGIN },
+        body: JSON.stringify(body)
+      });
+
+    const rejected = await post({ quizId: 'sample' }); // no displayName: the room refuses to be created
+    expect(rejected.ok).toBe(false);
+    expect(rejected.headers.get('access-control-allow-origin')).toBe(CLIENT_ORIGIN);
+    expect(rejected.headers.get('access-control-allow-credentials')).toBe('true');
+
+    const created = await post({ displayName: 'CorsProbe', quizId: 'sample' });
+    expect(created.status).toBe(200);
+    expect(created.headers.get('access-control-allow-origin')).toBe(CLIENT_ORIGIN);
+    expect(created.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(created.headers.get('vary')).toContain('Origin');
+  });
+
   it('creates a room registered in the directory and joins it by code', async () => {
     const colyseus = new ColyseusClient(`${baseUrl}${BR_HTTP_PREFIX}`);
     const host = await colyseus.create(BR_ROOM_NAME, { displayName: 'Host', quizId: 'sample' });

@@ -9,6 +9,10 @@ export type PixelIconName =
   | 'trophy'
   | 'timer'
   | 'player'
+  | 'heart'
+  | 'mudball'
+  | 'speed'
+  | 'chest'
   | 'ucab-mark';
 
 // Single-tone icons: each row is a string on an 8x8 grid, 'X' = filled cell
@@ -93,6 +97,46 @@ const GRID_ICONS: Record<Exclude<PixelIconName, 'ucab-mark'>, string[]> = {
     'XXXXXXXX',
     'XXXXXXXX',
     'XX.XX.XX',
+    '........'
+  ],
+  heart: [
+    '.XX..XX.',
+    'XXXXXXXX',
+    'XXXXXXXX',
+    'XXXXXXXX',
+    '.XXXXXX.',
+    '..XXXX..',
+    '...XX...',
+    '........'
+  ],
+  mudball: [
+    '..XXXX..',
+    '.XXXXXX.',
+    'XXX.XXXX',
+    'XXXXXXXX',
+    'XXXXX.XX',
+    'XXXXXXXX',
+    '.XXXXXX.',
+    '..XXXX..'
+  ],
+  speed: [
+    '....XXX.',
+    '...XXX..',
+    '..XXX...',
+    '.XXXXXX.',
+    '...XXX..',
+    '..XXX...',
+    '.XXX....',
+    '.X......'
+  ],
+  chest: [
+    '.XXXXXX.',
+    'XXXXXXXX',
+    'XXXXXXXX',
+    '........',
+    'XXX..XXX',
+    'XXXXXXXX',
+    'XXXXXXXX',
     '........'
   ]
 };

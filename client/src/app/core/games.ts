@@ -31,10 +31,20 @@ export const GAME_REGISTRY: readonly ClientGameDefinition[] = [
     route: '/games/jumper',
     loadRoutes: () => import('../games/jumper/jumper.routes').then((m) => m.JUMPER_ROUTES),
     loadClient: () => import('../games/jumper/jumper-socket.service').then((m) => m.JumperSocketService)
+  },
+  {
+    id: 'battle-royale',
+    name: 'Battle Royale',
+    // Mirrors the server's balance (minPlayers / maxPlayers).
+    minPlayers: 2,
+    maxPlayers: 30,
+    route: '/games/battle-royale',
+    loadRoutes: () => import('../games/battle-royale/battle-royale.routes').then((m) => m.BATTLE_ROYALE_ROUTES),
+    loadClient: () => import('../games/battle-royale/battle-royale-client').then((m) => m.BattleRoyaleClient)
   }
 ];
 
-/** Game used when the user doesn't pick one (the lobby shows no picker while only one game is registered). */
+/** Game used when the user doesn't pick one (the lobby's game picker starts on it). */
 export const DEFAULT_GAME_ID = GAME_REGISTRY[0].id;
 
 export function findGame(gameId: string | null | undefined): ClientGameDefinition | undefined {
