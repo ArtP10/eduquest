@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Builds the Angular production bundle and bakes it, with the Caddyfile, into a
+# Caddy image. Build context: REPO ROOT.
+ARG NODE_IMAGE=node:24-alpine
+ARG CADDY_IMAGE=caddy:2-alpine
+
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
+ENV CI=1 NG_CLI_ANALYTICS=false
+COPY package.json package-lock.json ./
+COPY shared/package.json shared/
+COPY server/package.json server/
+COPY client/package.json client/
+RUN npm ci --workspace=client --include-workspace-root=false
+# `@eduquest/shared` is a workspace symlink to ./shared (TypeScript sources).
+COPY shared shared
+COPY client client
+# environment.prod.ts (same-origin API URL) is swapped in by angular.json.
+RUN npm run build --workspace=client
+
+FROM ${CADDY_IMAGE}
+COPY demo/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/client/dist/client /srv
+EXPOSE 8080
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

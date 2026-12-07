@@ -14,10 +14,10 @@ import {
   findUserById,
   findUserByUsername,
   toPublicUser,
+  BCRYPT_ROUNDS,
   type User
 } from './users.js';
 
-const BCRYPT_ROUNDS = 10;
 
 /** Either an already-existing account (returning sign-in) or a not-yet-created one still needing a username. */
 type GoogleAuthResolution =

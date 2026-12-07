@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+.git
+.claude
+.angular
+e2e
+docs
+screenshots
+sound
+sprites
+*.zip
+*.pdf
+*.log

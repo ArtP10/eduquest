@@ -1,0 +1,71 @@
+# Eduquest LOCAL DEMO stack. Run from the repo root:
+#   docker compose -f demo/docker-compose.yml up --build
+# Then open http://localhost:8080 (log in as demo1/demo2, password 123456).
+#
+# Everything below marked "DEMO ONLY" is a throwaway value. Do not deploy this.
+# Only Caddy is published, and only on 127.0.0.1; Postgres is never exposed.
+name: eduquest-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: eduquest
+      POSTGRES_PASSWORD: demo-only-password # DEMO ONLY
+      POSTGRES_DB: eduquest
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eduquest -d eduquest"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks: [demo]
+
+  server:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://eduquest:demo-only-password@postgres:5432/eduquest
+      JWT_SECRET: demo-only-jwt-secret-do-not-use-anywhere-else # DEMO ONLY
+      CLIENT_ORIGIN: http://localhost:${DEMO_PORT:-8080}
+      DEMO_SEED: "true" # creates demo1/demo2 + a published quiz (see server/src/demo-seed.ts)
+      # Optional: needed only for AI/PDF quiz generation. Export it in your shell to enable.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks: [demo]
+
+  caddy:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile.client
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [demo]
+
+networks:
+  demo:
+    name: eduquest-demo-net
+
+volumes:
+  pgdata:
+    name: eduquest-demo-pgdata

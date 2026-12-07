@@ -15,6 +15,7 @@ import { createPlatformServices } from './platform/services.js';
 // The single place the platform names a game: the registration list below.
 import { jumperGame } from './games/jumper/index.js';
 import { battleRoyaleGame } from './games/battle-royale/index.js';
+import { seedDemoDataIfEnabled } from './demo-seed.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:4200';
@@ -47,6 +48,10 @@ app.use(matchHistoryRouter);
 // Game-agnostic room lookup (GET /rooms/:code -> { code, gameId, status }),
 // so a code/invite link can be resolved to its game before connecting.
 app.use(createRoomLookupRouter({ rooms, games }));
+
+// Demo stack only (DEMO_SEED=true): idempotently creates demo accounts + a quiz.
+// Migrations have already run (see the container entrypoint).
+await seedDemoDataIfEnabled(process.env);
 
 const httpServer = createServer(app);
 

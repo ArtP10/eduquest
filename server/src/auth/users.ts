@@ -1,5 +1,8 @@
 import { getPool } from '../db.js';
 
+/** Cost factor for password hashes; shared by signup and the demo seed. */
+export const BCRYPT_ROUNDS = 10;
+
 export interface User {
   id: string;
   username: string;

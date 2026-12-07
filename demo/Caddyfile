@@ -1,0 +1,51 @@
+# Single local origin: http://localhost:8080 serves the SPA and proxies the API.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	encode zstd gzip
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Paths owned by the server and unknown to the SPA router:
+	#  - Socket.IO (Jumper), auth, GET /rooms/:code
+	#  - Colyseus matchmaking + room lookup under /games/battle-royale
+	@backend path /socket.io/* /auth/* /rooms/* /questions/* /tags /games/battle-royale/matchmake/* /games/battle-royale/rooms/*
+	handle @backend {
+		reverse_proxy server:3000
+	}
+
+	# Colyseus game sockets are ws://host/games/battle-royale/<processId>/<roomId>.
+	# The SPA also owns the page route /games/battle-royale, so only WebSocket
+	# upgrades are sent to the server.
+	@br_ws {
+		path /games/battle-royale/*
+		header Upgrade websocket
+	}
+	handle @br_ws {
+		reverse_proxy server:3000
+	}
+
+	# The SPA also owns /quizzes, /quizzes/:id, /quizzes/generate, /matches and
+	# /matches/:id as page routes, so the same paths are told apart by Accept:
+	# browser navigations send text/html, HttpClient/fetch do not.
+	@api {
+		path /quizzes /quizzes/* /matches /matches/*
+		not header Accept *text/html*
+	}
+	handle @api {
+		reverse_proxy server:3000
+	}
+
+	# Everything else: static SPA with fallback to index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
