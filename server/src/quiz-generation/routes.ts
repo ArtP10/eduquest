@@ -48,7 +48,12 @@ quizGenerationRouter.post(
     let generated;
     try {
       generated = await generateQuestions(textResult.text, countResult.questionCount);
-    } catch {
+    } catch (err) {
+      // Log the cause (never the key or the PDF text): without it a failed
+      // generation is undiagnosable on a hosted deployment.
+      const status = err instanceof Error && 'status' in err ? ` status=${String((err as { status: unknown }).status)}` : '';
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[quiz-generation] generation failed${status}: ${message.slice(0, 500)}`);
       res.status(502).json({ error: 'Quiz generation failed. Please try again.' });
       return;
     }
