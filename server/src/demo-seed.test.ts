@@ -11,7 +11,8 @@ function fakeDb() {
     async query(sql, params = []) {
       if (sql.includes('INSERT INTO users')) {
         const [username, email, hash] = params as string[];
-        if (!users.has(email!)) users.set(email!, { username: username!, hash: hash! });
+        // Mirrors ON CONFLICT (email) DO UPDATE SET password_hash.
+        users.set(email!, { username: username!, hash: hash! });
         return { rowCount: 1, rows: [] };
       }
       if (sql.includes('SELECT id FROM users')) return { rowCount: 1, rows: [{ id: 'user-1' }] };
@@ -54,8 +55,44 @@ describe('demo seed', () => {
   it('refuses to seed when CLIENT_ORIGIN is not a localhost origin', async () => {
     const f = fakeDb();
     for (const origin of [undefined, 'https://eduquest.example.com', 'not a url']) {
-      await expect(seedDemoDataIfEnabled({ DEMO_SEED: 'true', CLIENT_ORIGIN: origin }, f.db)).rejects.toThrow(/localhost/);
+      await expect(seedDemoDataIfEnabled({ DEMO_SEED: 'true', CLIENT_ORIGIN: origin }, f.db)).rejects.toThrow(
+        /DEMO_SEED_ALLOW_PUBLIC/
+      );
     }
     expect(f.users.size + f.quizzes.size + f.questions.length).toBe(0);
+  });
+
+  it('on a public origin requires the opt-in flag AND a DEMO_PASSWORD of 12+ chars', async () => {
+    const f = fakeDb();
+    const base = { DEMO_SEED: 'true', CLIENT_ORIGIN: 'https://eduquest.onrender.com' };
+    await expect(
+      seedDemoDataIfEnabled({ ...base, DEMO_PASSWORD: 'a-long-enough-password' }, f.db)
+    ).rejects.toThrow(/DEMO_SEED_ALLOW_PUBLIC/);
+    await expect(
+      seedDemoDataIfEnabled({ ...base, DEMO_SEED_ALLOW_PUBLIC: 'true' }, f.db)
+    ).rejects.toThrow(/at least 12/);
+    await expect(
+      seedDemoDataIfEnabled({ ...base, DEMO_SEED_ALLOW_PUBLIC: 'true', DEMO_PASSWORD: 'short-11-ch' }, f.db)
+    ).rejects.toThrow(/at least 12/);
+    expect(f.users.size + f.quizzes.size + f.questions.length).toBe(0);
+
+    const strong = 'a-long-enough-password';
+    expect(await seedDemoDataIfEnabled({ ...base, DEMO_SEED_ALLOW_PUBLIC: 'true', DEMO_PASSWORD: strong }, f.db)).toBe(true);
+    const hash = f.users.get('demo1@eduquest.local')!.hash;
+    expect(await bcrypt.compare(strong, hash)).toBe(true);
+    expect(await bcrypt.compare(DEMO_PASSWORD, hash)).toBe(false);
+  });
+
+  it('on localhost uses DEMO_PASSWORD when set, and re-seeding rotates the hash without duplicating data', async () => {
+    const f = fakeDb();
+    const env = { DEMO_SEED: 'true', CLIENT_ORIGIN: 'http://localhost:8080' };
+    await seedDemoDataIfEnabled({ ...env, DEMO_PASSWORD: 'first-password' }, f.db);
+    await seedDemoDataIfEnabled({ ...env, DEMO_PASSWORD: 'second-password' }, f.db);
+    const hash = f.users.get('demo2@eduquest.local')!.hash;
+    expect(await bcrypt.compare('second-password', hash)).toBe(true);
+    expect(await bcrypt.compare('first-password', hash)).toBe(false);
+    expect(f.users.size).toBe(2);
+    expect(f.quizzes.size).toBe(1);
+    expect(f.questions).toHaveLength(8);
   });
 });

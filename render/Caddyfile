@@ -1,0 +1,58 @@
+# Render demo: Caddy is the ONLY public listener (on $PORT, set by Render) and
+# proxies the API to the Node server on 127.0.0.1:3000 inside the same container.
+# Routing is identical to demo/Caddyfile.
+{
+	admin off
+	auto_https off
+	persist_config off
+	# Render terminates TLS in front of us and sends X-Forwarded-*; trust the
+	# private-range hops so those headers are passed through, not overwritten.
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:{$PORT} {
+	encode zstd gzip
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Paths owned by the server and unknown to the SPA router:
+	#  - Socket.IO (Jumper), auth, GET /rooms/:code
+	#  - Colyseus matchmaking + room lookup under /games/battle-royale
+	@backend path /socket.io/* /auth/* /rooms/* /questions/* /tags /games/battle-royale/matchmake/* /games/battle-royale/rooms/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Colyseus game sockets are ws://host/games/battle-royale/<processId>/<roomId>.
+	# The SPA also owns the page route /games/battle-royale, so only WebSocket
+	# upgrades are sent to the server.
+	@br_ws {
+		path /games/battle-royale/*
+		header Upgrade websocket
+	}
+	handle @br_ws {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# The SPA also owns /quizzes, /quizzes/:id, /quizzes/generate, /matches and
+	# /matches/:id as page routes, so the same paths are told apart by Accept:
+	# browser navigations send text/html, HttpClient/fetch do not.
+	@api {
+		path /quizzes /quizzes/* /matches /matches/*
+		not header Accept *text/html*
+	}
+	handle @api {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Everything else: static SPA with fallback to index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

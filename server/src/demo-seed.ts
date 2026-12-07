@@ -2,9 +2,12 @@ import bcrypt from 'bcryptjs';
 import { getPool } from './db.js';
 import { BCRYPT_ROUNDS } from './auth/users.js';
 
-// Demo-only data for the self-contained `demo/` Docker stack. Never runs unless
-// DEMO_SEED=true. The password is deliberately weak and publicly documented.
+// Demo-only data for the self-contained `demo/` Docker stack and the Render demo.
+// Never runs unless DEMO_SEED=true. On localhost the default password is
+// deliberately weak and publicly documented; on a public origin the seed needs an
+// explicit opt-in plus a strong DEMO_PASSWORD (see seedDemoDataIfEnabled).
 export const DEMO_PASSWORD = '123456';
+export const MIN_PUBLIC_DEMO_PASSWORD_LENGTH = 12;
 export const DEMO_USERS = [
   { username: 'demo1', email: 'demo1@eduquest.local' },
   { username: 'demo2', email: 'demo2@eduquest.local' }
@@ -33,14 +36,14 @@ export interface SeedDb {
 }
 
 /** Idempotent: safe to run on every boot. */
-export async function seedDemoData(db: SeedDb): Promise<void> {
+export async function seedDemoData(db: SeedDb, password: string = DEMO_PASSWORD): Promise<void> {
   // Same hashing as POST /auth/register (bcryptjs, shared cost factor).
-  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, BCRYPT_ROUNDS);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   let authorId: string | undefined;
   for (const user of DEMO_USERS) {
     await db.query(
       `INSERT INTO users (username, email, password_hash) VALUES ($1, $2, $3)
-       ON CONFLICT DO NOTHING`,
+       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
       [user.username, user.email, passwordHash]
     );
     if (!authorId) {
@@ -86,16 +89,34 @@ function isLocalOrigin(origin: string | undefined): boolean {
 }
 
 /**
- * Entry point used by index.ts: does nothing unless DEMO_SEED=true. Refuses to
- * seed (loudly) when CLIENT_ORIGIN is not a loopback origin, so a stray flag on
- * a public deployment can never create accounts with the published password.
+ * Entry point used by index.ts: does nothing unless DEMO_SEED=true.
+ *
+ * - Loopback CLIENT_ORIGIN: seeds with DEMO_PASSWORD if set, else '123456'.
+ * - Any other CLIENT_ORIGIN: refuses (loudly) unless DEMO_SEED_ALLOW_PUBLIC=true
+ *   AND DEMO_PASSWORD has at least 12 characters, so a stray flag on a public
+ *   deployment can never create accounts with the published password.
+ *
+ * DEMO_PASSWORD is the source of truth: the demo users' hashes are refreshed on
+ * every boot, so changing the env var and restarting rotates the password.
  */
 export async function seedDemoDataIfEnabled(env: NodeJS.ProcessEnv, db?: SeedDb): Promise<boolean> {
   if (env['DEMO_SEED'] !== 'true') return false;
+  const override = env['DEMO_PASSWORD'] || undefined;
+  let password = override ?? DEMO_PASSWORD;
   if (!isLocalOrigin(env['CLIENT_ORIGIN'])) {
-    throw new Error('[demo-seed] DEMO_SEED=true requires a localhost CLIENT_ORIGIN; refusing to create demo accounts.');
+    if (env['DEMO_SEED_ALLOW_PUBLIC'] !== 'true') {
+      throw new Error(
+        '[demo-seed] DEMO_SEED=true on a non-localhost CLIENT_ORIGIN requires DEMO_SEED_ALLOW_PUBLIC=true; refusing to create demo accounts.'
+      );
+    }
+    if (!override || override.length < MIN_PUBLIC_DEMO_PASSWORD_LENGTH) {
+      throw new Error(
+        `[demo-seed] A public demo requires DEMO_PASSWORD with at least ${MIN_PUBLIC_DEMO_PASSWORD_LENGTH} characters; refusing to create demo accounts.`
+      );
+    }
+    password = override;
   }
-  await seedDemoData(db ?? getPool());
+  await seedDemoData(db ?? getPool(), password);
   console.log('[demo-seed] demo users and quiz are ready.');
   return true;
 }
